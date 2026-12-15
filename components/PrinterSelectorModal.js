@@ -9,16 +9,22 @@ import {
   StyleSheet,
   Platform,
   useWindowDimensions,
+  ActivityIndicator,
   Alert,
 } from "react-native";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useTheme } from "../context/ThemeContext";
 import PrinterUtils from "../utils/print/printerUtils";
 import { useSnackbar } from "../context/SnackbarContext"; // Ajusta el path
 
 export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
+  const { theme } = useTheme();
   const [printerItems, setPrinterItems] = useState([]);
   const scanningRef = useRef(false);
   const { showSnackbar, showConfirm } = useSnackbar();
   const { width, height } = useWindowDimensions();
+  const isWeb = width > 710;
+  const primaryColor = theme?.primary || "#2563EB";
 
   useEffect(() => {
     if (Platform.OS !== "web" && visible) {
@@ -132,21 +138,46 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
       visible={visible}
       transparent
       animationType="fade"
-      style={{ maxHeight: height * 0.6 }}
       onRequestClose={() => {
         stopScan();
         onClose();
       }}
     >
       <Pressable
-        style={styles.overlay}
+        style={[
+          styles.overlay,
+          isWeb ? styles.overlayWeb : styles.overlayMobile,
+        ]}
         onPress={() => {
           stopScan();
           onClose();
         }}
       >
-        <Pressable style={styles.modal} onPress={() => {}}>
-          <Text style={styles.title}>IMPRESORAS DISPONIBLES</Text>
+        <Pressable
+          style={[
+            styles.modal,
+            isWeb ? styles.modalWeb : styles.modalMobile,
+          ]}
+          onPress={() => {}}
+        >
+          {!isWeb && <View style={styles.handleBar} />}
+
+          <View style={styles.headerRow}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <MaterialIcons name="bluetooth-searching" size={20} color={primaryColor} />
+              <Text style={styles.title}>IMPRESORAS DISPONIBLES</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => {
+                stopScan();
+                onClose();
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <MaterialIcons name="close" size={20} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
           <FlatList
             data={printerItems}
             keyExtractor={(item) => item.id}
@@ -159,16 +190,33 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
                   onClose();
                 }}
               >
-                <Text>{item.name || "Impresora sin nombre"}</Text>
-                <Text style={{ fontSize: 12, color: "#777" }}>{item.id}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <MaterialIcons name="print" size={20} color="#64748B" />
+                  <View>
+                    <Text style={styles.itemName}>
+                      {item.name || "Impresora sin nombre"}
+                    </Text>
+                    <Text style={styles.itemId}>{item.id}</Text>
+                  </View>
+                </View>
+                <MaterialIcons name="chevron-right" size={20} color="#94A3B8" />
               </TouchableOpacity>
             )}
             ListEmptyComponent={
-              <Text style={{ textAlign: "center", marginTop: 20 }}>
-                {scanningRef.current
-                  ? "Escaneando..."
-                  : "No se encontraron impresoras"}
-              </Text>
+              <View style={{ paddingVertical: 24, alignItems: "center" }}>
+                {scanningRef.current ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <ActivityIndicator size="small" color={primaryColor} />
+                    <Text style={{ color: "#64748B", fontSize: 14 }}>
+                      Buscando impresoras cercanas...
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={{ color: "#94A3B8", fontSize: 14 }}>
+                    No se encontraron impresoras
+                  </Text>
+                )}
+              </View>
             }
           />
         </Pressable>
@@ -180,25 +228,86 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+  },
+  overlayWeb: {
     justifyContent: "center",
+    alignItems: "center",
+  },
+  overlayMobile: {
+    justifyContent: "flex-end",
     alignItems: "center",
   },
   modal: {
     backgroundColor: "#fff",
-    width: "80%",
-    borderRadius: 10,
-    padding: 20,
-    maxHeight: "70%",
+    padding: 16,
+    maxHeight: "75%",
+  },
+  modalWeb: {
+    width: 400,
+    maxWidth: "92%",
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  modalMobile: {
+    width: "100%",
+    maxWidth: 480,
+    borderTopLeftRadius: 8,
+    borderTopRightRadius: 8,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    paddingBottom: Platform.OS === "ios" ? 36 : 20,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 10,
+  },
+  handleBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#CBD5E1",
+    alignSelf: "center",
+    marginBottom: 12,
+  },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
   },
   title: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 10,
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
   },
   item: {
-    paddingVertical: 13,
-    borderBottomWidth: 0,
-    borderBottomColor: "#ccc",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  itemName: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#1E293B",
+  },
+  itemId: {
+    fontSize: 12,
+    color: "#64748B",
+    marginTop: 2,
   },
 });
