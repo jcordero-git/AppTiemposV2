@@ -1,6 +1,7 @@
 // context/ThemeContext.js
 import React, { createContext, useState, useContext, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { StatusBar, Platform } from "react-native";
 
 const ASYNC_KEY = "appTheme";
 
@@ -98,9 +99,27 @@ export const ThemeProvider = ({ children }) => {
     loadTheme();
   }, []);
 
+  const updateAndroidStatusBar = (color) => {
+    if (Platform.OS === "android") {
+      try {
+        StatusBar.setBackgroundColor(color, false);
+        StatusBar.setBarStyle("light-content", false);
+      } catch (err) {
+        console.error("Error sincronizando StatusBar:", err);
+      }
+    }
+  };
+
+  // Sincronizar StatusBar de Android con el color primario del tema
+  useEffect(() => {
+    updateAndroidStatusBar(theme.primary);
+  }, [theme.primary]);
+
   const setTheme = async (themeKey) => {
     if (!THEMES[themeKey]) return;
-    setThemeState(THEMES[themeKey]);
+    const nextTheme = THEMES[themeKey];
+    setThemeState(nextTheme);
+    updateAndroidStatusBar(nextTheme.primary);
     try {
       await AsyncStorage.setItem(ASYNC_KEY, themeKey);
     } catch (err) {

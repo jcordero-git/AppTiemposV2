@@ -1,6 +1,9 @@
 // src/context/AuthContext.js
 import React, { createContext, useState, useContext, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import mSorteoV2 from "../models/v2/mSorteoV2Singleton";
+import mSorteo from "../models/mSorteoSingleton";
+import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
 
 //const AuthContext = createContext();
 export const AuthContext = createContext(); // ✅ ahora sí lo exportás
@@ -46,7 +49,16 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     setUserData(null);
     setTicketProfile(null);
-    await AsyncStorage.multiRemove(["userData", "ticketProfile"]);
+    try {
+      mSorteo.id = 0;
+      mSorteoV2.reset();
+      mFechaSeleccionada.resetFecha();
+    } catch (_e) {}
+    await AsyncStorage.multiRemove([
+      "userData",
+      "ticketProfile",
+      "@v2_catalog_cache_r2",
+    ]);
   };
 
   return (

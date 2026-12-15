@@ -1,3 +1,4 @@
+/* global setTimeout, clearTimeout */
 // context/SnackbarContext.js
 import React, {
   createContext,
@@ -5,9 +6,11 @@ import React, {
   useState,
   useRef,
   useEffect,
+  useCallback,
+  useMemo,
 } from "react";
-import { useWindowDimensions } from "react-native";
-import { Snackbar, Dialog, Portal, Button, Text } from "react-native-paper";
+import { Snackbar } from "react-native-paper";
+import ConfirmModal from "../components/ConfirmModal";
 
 const SnackbarContext = createContext();
 
@@ -26,123 +29,123 @@ export const SnackbarProvider = ({ children }) => {
   const timerRef = useRef(null);
 
   const [confirmVisible, setConfirmVisible] = useState(false);
-  const [confirmMessage, setConfirmMessage] = useState("");
-  const [onConfirm, setOnConfirm] = useState(null);
-  const { width } = useWindowDimensions();
-  const isWeb = width > 710;
+  const [confirmConfig, setConfirmConfig] = useState({
+    title: "CONFIRMAR ELIMINACIÓN",
+    message: "",
+    confirmText: "ELIMINAR",
+    cancelText: "CANCELAR",
+    confirmColor: "#DC2626",
+    icon: "delete",
+    position: "top",
+    onConfirm: null,
+  });
 
-  const showSnackbar = (msg, type = 1, duration = 2000) => {
+  const showSnackbar = useCallback((msg, type = 1, duration = 2000) => {
     setQueue((q) => [...q, { msg, type, duration }]);
-  };
+  }, []);
 
   // Maneja el siguiente snackbar si no hay visible y hay en cola
   useEffect(() => {
     if (!visible && !current && queue.length > 0) {
       const next = queue[0];
+      const durationMs = Number(next.duration) > 0 ? Number(next.duration) : 2000;
       setCurrent(next);
       setQueue((q) => q.slice(1));
       setVisible(true);
 
-      timerRef.current = window.setTimeout(() => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
         setVisible(false);
         setCurrent(null);
-      }, next.duration);
+      }, durationMs);
     }
   }, [queue, visible, current]);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) {
-        window.clearTimeout(timerRef.current);
+        clearTimeout(timerRef.current);
       }
     };
   }, []);
 
-  const showConfirm = ({ message, onConfirm }) => {
-    setConfirmMessage(message);
-    setOnConfirm(() => onConfirm);
-    setConfirmVisible(true);
+  const showConfirm = useCallback(
+    ({
+      title = "CONFIRMAR ELIMINACIÓN",
+      message = "¿Desea continuar?",
+      confirmText = "ELIMINAR",
+      cancelText = "CERRAR",
+      confirmColor = "#DC2626",
+      icon = "delete",
+      position = "top",
+      onConfirm,
+    }) => {
+      setConfirmConfig({
+        title,
+        message,
+        confirmText,
+        cancelText,
+        confirmColor,
+        icon,
+        position,
+        onConfirm,
+      });
+      setConfirmVisible(true);
+    },
+    [],
+  );
+
+  const handleConfirmAction = () => {
+    setConfirmVisible(false);
+    if (confirmConfig.onConfirm) {
+      confirmConfig.onConfirm();
+    }
   };
 
-  const handleConfirm = () => {
+  const handleCancelAction = () => {
     setConfirmVisible(false);
-    if (onConfirm) onConfirm();
   };
 
-  const handleCancel = () => {
-    setConfirmVisible(false);
-  };
+  const contextValue = useMemo(
+    () => ({ showSnackbar, showConfirm }),
+    [showSnackbar, showConfirm],
+  );
 
   return (
-    <SnackbarContext.Provider value={{ showSnackbar, showConfirm }}>
+    <SnackbarContext.Provider value={contextValue}>
       {children}
       <Snackbar
         visible={visible}
         onDismiss={() => {
+          if (timerRef.current) {
+            clearTimeout(timerRef.current);
+            timerRef.current = null;
+          }
           setVisible(false);
           setCurrent(null);
         }}
-        duration={current?.duration || 3000}
+        duration={ (current?.duration || 2000) + 500 }
+        wrapperStyle={{ zIndex: 9999999, elevation: 999999 }}
         style={{ backgroundColor: typeColors[current?.type] || typeColors[1] }}
       >
         {current?.msg}
       </Snackbar>
 
-      <Portal>
-        <Dialog
-          visible={confirmVisible}
-          onDismiss={() => {}}
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-              maxHeight: "95%",
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 74,
-              width: 400,
-              maxHeight: "100%",
-              elevation: 4,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Title style={{ color: "black" }}>Confirmación</Dialog.Title>
-          <Dialog.Content>
-            <Text style={{ color: "black" }}>{confirmMessage}</Text>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white",
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={handleCancel}
-            >
-              CANCELAR
-            </Button>
-            <Button
-              textColor="green"
-              style={{
-                backgroundColor: "white",
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={handleConfirm}
-            >
-              ACEPTAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+      <ConfirmModal
+        visible={confirmVisible}
+        onClose={handleCancelAction}
+        onConfirm={handleConfirmAction}
+        title={confirmConfig.title}
+        message={confirmConfig.message}
+        confirmText={confirmConfig.confirmText}
+        cancelText={confirmConfig.cancelText}
+        confirmColor={confirmConfig.confirmColor}
+        icon={confirmConfig.icon}
+        position={confirmConfig.position}
+      />
     </SnackbarContext.Provider>
   );
 };
