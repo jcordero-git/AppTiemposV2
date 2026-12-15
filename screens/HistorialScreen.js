@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
   Alert,
   Platform,
+  StatusBar,
   ScrollView,
   ActivityIndicator,
   Keyboard,
@@ -17,680 +18,209 @@ import {
 } from "react-native";
 import { Provider, Portal, Dialog, Button } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
-//import { Ionicons } from "@expo/vector-icons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { convertNumero, validateMonto } from "../utils/numeroUtils";
-//mport { subMonths, addDays, format } from "date-fns";
 import {
   subMonths,
-  subWeeks,
   addDays,
+  subDays,
   format,
-  isAfter,
-  isBefore,
+  startOfWeek,
+  startOfMonth,
 } from "date-fns";
+import { es } from "date-fns/locale";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import DatePickerWeb from "../components/DatePickerWeb";
+import HistorialResumenModal from "../components/HistorialResumenModal";
+import HistorialTicketsPremiadosModal from "../components/HistorialTicketsPremiadosModal";
 import Constants from "expo-constants";
 
-import { es } from "date-fns/locale"; // idioma español
-import DateTimePicker from "@react-native-community/datetimepicker";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import mDraws from "../models/mDraws";
 import mBanking from "../models/mBanking";
-import { toFloat } from "../utils/numeroUtils";
-import { useSnackbar } from "../context/SnackbarContext"; // Ajusta el path
+import { convertNumero, toFloat } from "../utils/numeroUtils";
+import { useSnackbar } from "../context/SnackbarContext";
 import {
   getInternetDate,
-  toUTC,
-  subWeeksLocal,
   toLocalMidnight,
   formatDate,
-  formatDateLocal,
-} from "../utils/datetimeUtils"; // ajusta el path si es necesario
+  formatHourStr,
+} from "../utils/datetimeUtils";
+
 let crashlytics;
 if (Platform.OS !== "web") {
   crashlytics = require("@react-native-firebase/crashlytics").default;
 }
 
-export default function HistorialScreen({ navigation, route }) {
-  //crashlytics().setAttributes({ screen: "historial" }); // atributos adicionales
+// Helper para banderas y países de sorteos
+const getCountryInfo = (name = "") => {
+  const lower = name.toLowerCase();
+  if (
+    lower.includes("tica") ||
+    lower.includes("nuevos") ||
+    lower.includes("monazos")
+  ) {
+    return { flag: "🇨🇷", country: "Costa Rica", color: "#1B8755" };
+  }
+  if (
+    lower.includes("nica") ||
+    lower.includes("diaria") ||
+    lower.includes("loto") ||
+    lower.includes("juga")
+  ) {
+    return { flag: "🇳🇮", country: "Nicaragua", color: "#2563EB" };
+  }
+  if (
+    lower.includes("primera") ||
+    lower.includes("real") ||
+    lower.includes("domi") ||
+    lower.includes("gana") ||
+    lower.includes("loteka")
+  ) {
+    return { flag: "🇩🇴", country: "Rep. Dominicana", color: "#D96B27" };
+  }
+  if (lower.includes("honduras") || lower.includes("hond")) {
+    return { flag: "🇭🇳", country: "Honduras", color: "#0D9488" };
+  }
+  if (lower.includes("panama") || lower.includes("pan")) {
+    return { flag: "🇵🇦", country: "Panamá", color: "#7C3AED" };
+  }
+  return { flag: "🎲", country: "Sorteo", color: "#475569" };
+};
+
+const formatCurrency = (val) => {
+  const num = Number(val) || 0;
+  return "₡" + Math.round(num).toLocaleString("es-CR");
+};
+
+export default function HistorialScreen({ navigation }) {
   const { showSnackbar, showConfirm } = useSnackbar();
   const { userData, logout } = useAuth();
   const { theme } = useTheme();
-  const settingBackendURL = userData.settings.find(
+
+  const settingBackendURL = userData?.settings?.find(
     (s) => s.backend_url !== undefined,
   );
   const backend_url = settingBackendURL ? settingBackendURL.backend_url : "";
-  const [showPickerDesde, setShowPickerDesde] = useState(false);
-  const [showPickerHasta, setShowPickerHasta] = useState(false);
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
+  const isMediumScreen = width >= 768;
 
-  // 🔹 Estados para API (2 meses)
+  // Estados de fechas (Por defecto: Mes actual)
   const [apiDesde] = useState(subMonths(getInternetDate(), 2));
-  const [apiHasta] = useState(getInternetDate());
-
-  // Resta 2 semanas desde hoy
   const [fechaDesde, setfechaDesde] = useState(
-    subWeeksLocal(getInternetDate(), 2),
+    toLocalMidnight(startOfMonth(getInternetDate())),
   );
   const [fechaHasta, setfechaHasta] = useState(
-    subWeeksLocal(getInternetDate(), 0),
+    toLocalMidnight(getInternetDate()),
   );
-  const [dialogVisible, setDialogVisible] = useState(false);
+  const [activePreset, setActivePreset] = useState("mes"); // "hoy" | "semana" | "mes" | "custom"
+  const [showCustomDates, setShowCustomDates] = useState(false);
+
+  const [showPickerDesde, setShowPickerDesde] = useState(false);
+  const [showPickerHasta, setShowPickerHasta] = useState(false);
+
+  // Estados de datos
+  const [allItems, setAllItems] = useState([]);
+  const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [loadingPremiados, setLoadingPremiados] = useState(false);
 
-  const [dialogTicketsPremiadosVisible, setDialogTicketsPremiadosVisible] =
-    useState(false);
-  const [tiemposPremiados, setTiemposPremiados] = useState([]);
-  const [tiempoSeleccionado, setTiempoSeleccionado] = useState(null);
-
-  useEffect(() => {
-    if (Platform.OS !== "web" && crashlytics) {
-      crashlytics().setAttributes({
-        screen: "historial",
-      });
-      crashlytics().log("📌 Entrando a pantalla historial");
-    }
-  }, [userData, backend_url]);
-
-  const formatDateForAPI = (fecha) => {
-    try {
-      return formatDate(fecha, "yyyy-MM-dd");
-    } catch (error) {
-      console.error("Error al formatear la fecha:", error);
-      return "";
-    }
-  };
-  const formatDateHastaForAPI = (fecha) => {
-    try {
-      const fechaAumentada = addDays(fecha, 1);
-      return formatDate(fechaAumentada, "yyyy-MM-dd");
-    } catch (error) {
-      console.error("Error al formatear la fecha hasta:", error);
-      return "";
-    }
-  };
-
-  const formattedFechaDesde = formatDate(fechaDesde, "EE dd/MM/yyyy");
-  const formattedFechaHasta = formatDate(fechaHasta, "EE dd/MM/yyyy");
-  //const formattedFechaDesdeAPI = formatDateForAPI(fechaDesde);
-  //const formattedFechaHastaAPI = formatDateHastaForAPI(fechaHasta);
-
-  //let ventaTotalFloat = 0;
+  // Totales
   const [ventaTotalFloat, setVentaTotalFloat] = useState(0);
   const [comisionTotalFloat, setcomisionTotalFloat] = useState(0);
   const [premiosTotalFloat, setpremiosTotalFloat] = useState(0);
-
-  const [searchTicketId, setSearchTicketId] = React.useState("");
-  // const tiemposFiltrados = tiemposPremiados.filter((item) =>
-  //   item.ticketId?.toString().includes(searchTicketId),
-  // );
-  const tiemposFiltrados = tiemposPremiados
-    .filter((item) => item.ticketId?.toString().includes(searchTicketId))
-    .sort((a, b) => {
-      // 1️⃣ Pendientes primero
-      if (a.isPaid !== b.isPaid) {
-        return a.isPaid ? 1 : -1; // Si a está pagado, va después
-      }
-      // 2️⃣ Luego orden por ticketId descendente
-      return b.ticketId - a.ticketId;
-    });
-
-  // 🔹 Items completos desde API
-  const [allItems, setAllItems] = useState([]);
-  // 🔹 Items filtrados por los DatePickers
-  const [items, setItems] = useState([]);
-
   const [total, setTotal] = useState(0);
 
-  const toInputDateFormat = (date) => {
-    return date.toISOString().split("T")[0]; // "2025-04-29"
+  // Modales
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [dialogTicketsPremiadosVisible, setDialogTicketsPremiadosVisible] =
+    useState(false);
+  const [tiemposPremiados, setTiemposPremiados] = useState([]);
+  const [ticketFilterTab, setTicketFilterTab] = useState("todos"); // "todos" | "pendientes" | "pagados"
+  const [searchTicketId, setSearchTicketId] = useState("");
+  const [currentDrawTitle, setCurrentDrawTitle] = useState("");
+
+  useEffect(() => {
+    if (Platform.OS !== "web" && crashlytics) {
+      crashlytics().setAttributes({ screen: "historial_v2" });
+      crashlytics().log("📌 Entrando a pantalla historial v2");
+    }
+  }, [userData, backend_url]);
+
+  // Selección de presets rápidos
+  const handleSelectPreset = (preset) => {
+    setActivePreset(preset);
+    const hoy = getInternetDate();
+
+    if (preset === "hoy") {
+      setShowCustomDates(false);
+      setfechaDesde(toLocalMidnight(hoy));
+      setfechaHasta(toLocalMidnight(hoy));
+    } else if (preset === "semana") {
+      setShowCustomDates(false);
+      const inicio = startOfWeek(hoy, { weekStartsOn: 1 });
+      setfechaDesde(toLocalMidnight(inicio));
+      setfechaHasta(toLocalMidnight(hoy));
+    } else if (preset === "mes") {
+      setShowCustomDates(false);
+      const inicio = startOfMonth(hoy);
+      setfechaDesde(toLocalMidnight(inicio));
+      setfechaHasta(toLocalMidnight(hoy));
+    } else if (preset === "custom") {
+      setShowCustomDates((prev) => !prev);
+    }
   };
+
   const handleFechaDesdeChange = (event, selectedDate) => {
     setShowPickerDesde(false);
-    console.log("event.type", event.type);
-    if (event.type === "dismissed") return; // 🚫 ignorar cancel
-    if (selectedDate) {
-      setfechaDesde(selectedDate);
-    }
+    if (event?.type === "dismissed") return;
+    if (selectedDate) setfechaDesde(selectedDate);
   };
+
   const handleFechaHastaChange = (event, selectedDate) => {
     setShowPickerHasta(false);
-    if (event.type === "dismissed") return; // 🚫 ignorar cancel
-    if (selectedDate) {
-      setfechaHasta(selectedDate);
-    }
+    if (event?.type === "dismissed") return;
+    if (selectedDate) setfechaHasta(selectedDate);
   };
 
-  useEffect(() => {
-    let ventaTotal = 0;
-    let premiosTotal = 0;
-    let comisionTotal = 0;
-
-    for (const history of items) {
-      if (!history.cancelDebt) {
-        const amount = Number(history.amount) || 0;
-        const revAmount = Number(history.revAmount) || 0;
-        const price = Number(history.price) || 0;
-        const revPrice = Number(history.revPrice) || 0;
-        const sellerPercent = Number(history.sellerPercent) || 0;
-        const revSellerPercent = Number(history.revSellerPercent) || 0;
-
-        if (history.isDraw) {
-          const comision =
-            amount * (sellerPercent / 100) +
-            revAmount * (revSellerPercent / 100);
-
-          ventaTotal += amount + revAmount;
-          premiosTotal += price + revPrice;
-          comisionTotal += comision;
-        }
-      }
-    }
-
-    setVentaTotalFloat(ventaTotal);
-    setpremiosTotalFloat(premiosTotal);
-    setcomisionTotalFloat(comisionTotal);
-  }, [items]);
-
-  const renderItem = ({ item }) => {
-    const itemBackgroundColor = item.cancelDebt ? "#ffe5e5" : "white"; // Rojo pálido si hay deuda cancelada
-    return (
-      <View style={styles.rowContainer}>
-        {/* Columna izquierda */}
-        <View style={styles.leftColumn}>
-          <Text style={styles.titleText}>{item.description}</Text>
-          <Text style={styles.dateText}>
-            {format(new Date(item.date), "E dd/MM/yyyy", { locale: es })}
-          </Text>
-        </View>
-
-        {/* Columna derecha */}
-        <View style={styles.rightColumn}>
-          <View style={styles.line}>
-            <Text style={styles.label}>Monto:</Text>
-            <Text style={styles.value}>
-              ₡{Number(item.amount + item.revAmount).toFixed(0)}
-            </Text>
-          </View>
-
-          {item.isDraw && (
-            <View style={styles.line}>
-              <Text style={styles.label}>Comisión:</Text>
-              <Text style={styles.value}>₡{item.comision || 0}</Text>
-            </View>
-          )}
-
-          {item.isDraw && (
-            <View style={styles.line}>
-              <Text style={styles.label}>Premios:</Text>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <View style={styles.circleContainer}>
-                  <View
-                    style={[
-                      styles.circle,
-                      {
-                        backgroundColor: item.isPrizeRev ? "#e53935" : "white",
-                        justifyContent: "center",
-                        alignItems: "center",
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.circleText,
-                        { lineHeight: 22, textAlignVertical: "center" }, // 👈 fuerza al texto a estar centrado
-                      ]}
-                    >
-                      #{convertNumero(parseInt(`${item.priceNumber}`))}
-                    </Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  onPress={() => openDialogTicketsPremiados(item.id)}
-                  style={{ marginLeft: 10, justifyContent: "center" }} // 👈 centra el icono respecto al círculo
-                >
-                  <MaterialIcons
-                    name="remove-red-eye"
-                    size={22}
-                    color="green"
-                  />
-                </TouchableOpacity>
-              </View>
-
-              <Text style={styles.value}>
-                ₡{Number(item.price + item.revPrice).toFixed(0)}
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.line}>
-            <Text style={styles.label}>Subtotal:</Text>
-            <Text
-              style={[
-                styles.value,
-                {
-                  color: Number(item.subTotal) < 0 ? "red" : "green",
-                },
-              ]}
-            >
-              ₡{Number(item.subTotal).toFixed(0)}
-            </Text>
-          </View>
-
-          <View style={styles.line}>
-            <Text style={styles.label}>Acumulado:</Text>
-            <Text
-              style={[
-                styles.value,
-                {
-                  color: Number(item.acumulado) < 0 ? "red" : "green",
-                },
-              ]}
-            >
-              ₡
-              {isNaN(Number(item.acumulado))
-                ? 0
-                : Number(item.acumulado).toFixed(0)}
-            </Text>
-          </View>
-
-          {/* {item.cancelDebt && (
-            <Text
-              style={[
-                styles.value,
-                { color: "red", fontWeight: "bold", marginTop: 4 },
-              ]}
-            >
-              DEUDA CANCELADA
-            </Text>
-          )} */}
-        </View>
-      </View>
-    );
-  };
-
-  // 🔹 MÉTODOS DEL DIÁLOGO
-  const openDialog = () => {
-    setDialogVisible(true);
-  };
-
-  const closeDialog = () => {
-    setDialogVisible(false);
-  };
-
-  const closeDialogTicketsPremiados = () => {
-    setDialogTicketsPremiadosVisible(false);
-  };
-
-  const openDialogTicketsPremiados = (drawCategoryId) => {
-    Keyboard.dismiss(); // Oculta el teclado
-    const actualizaTiemposVendidos = async () => {
-      const { tiemposVendidos, lastTicketNumber } =
-        await fetchTiemposPremiados(drawCategoryId);
-    };
-    actualizaTiemposVendidos();
-    setDialogTicketsPremiadosVisible(true);
-  };
-
-  const fetchTiemposPremiados = async (drawCategoryId) => {
-    try {
-      setLoading(true); // ⬅️ activar loading
-      if (drawCategoryId === 0) {
-        setTiemposPremiados([]);
-        return {
-          tiemposVendidos: [],
-          lastTicketNumber: 0,
-        };
-      }
-      const apkVersion =
-        Constants.manifest?.version || Constants.expoConfig?.version;
-      const response = await fetch(
-        `${backend_url}/api/ticketPrize/draw/${drawCategoryId}?token=${userData.token}`,
-        {
-          method: "GET",
-          headers: {
-            //"x-access-token": `${token}`,
-            "Content-Type": "application/json",
-            "jj-apk-version": apkVersion,
-          },
-        },
-      );
-      if (response.status === 403) {
-        showSnackbar("⚠️ El usuario no tiene permisos.", 3);
-        logout();
-        return {
-          tiemposVendidos: [],
-          lastTicketNumber: 0,
-        };
-      }
-
-      if (response.status !== 200) {
-        console.warn(`⚠️ Error al obtener tiempos: Status ${response.status}`);
-        showSnackbar(
-          "⚠️ Error al obtener tiempos vendidos, recargue la pantalla",
-          3,
-        );
-        setTiemposPremiados([]);
-        return {
-          tiemposVendidos: [],
-          lastTicketNumber: 0,
-        };
-      }
-
-      const data = await response.json();
-      const sortedData = data.data.sort((a, b) => b.ticketId - a.ticketId);
-      console.log("sorted", sortedData);
-      setTiemposPremiados(sortedData);
-      const ticketNumbers = sortedData
-        .map((item) => item.ticketId)
-        .filter((n) => typeof n === "number" && n > 0);
-
-      const lastTicketNumber =
-        ticketNumbers.length > 0 ? Math.max(...ticketNumbers) : 0;
-
-      return {
-        tiemposVendidos: sortedData,
-        lastTicketNumber,
-      };
-    } catch (error) {
-      console.error("Error al cargar tiempos anteriores:", error);
-      setTiemposPremiados([]);
-      return [[], 0]; // ✅ fallback seguro
-    } finally {
-      setLoading(false); // ⬅️ desactivar loading siempre
-    }
-  };
-
-  const markTicketAsPaid = async (ticket) => {
-    try {
-      // Clonamos el objeto y cambiamos isPaid a true
-      const updatedTicket = {
-        ...ticket,
-        isPaid: true,
-        paymentMethod: "Efectivo",
-      };
-
-      console.log("Ticket a pagar: ", updatedTicket);
-
-      const response = await fetch(
-        `${backend_url}/api/ticketPrize/${ticket.id}?token=${userData.token}`,
-        {
-          method: "PUT", // o POST según tu API
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(updatedTicket),
-        },
-      );
-
-      if (response.status !== 200) {
-        showSnackbar("⚠️ Error al marcar como pagado", 3);
-        console.warn("Error al pagar ticket:", response.status);
-        return;
-      }
-
-      showSnackbar("✅ Ticket marcado como pagado", 1);
-
-      // Refrescamos la lista
-      await fetchTiemposPremiados(ticket.drawId);
-    } catch (error) {
-      console.error("Error al actualizar ticket:", error);
-      showSnackbar("⚠️ Error de conexión al marcar como pagado", 3);
-    }
-  };
-
-  React.useLayoutEffect(() => {
-    navigation.setOptions({
-      title: "HISTORIAL",
-      headerStyle: { backgroundColor: theme.primary },
-      headerTintColor: "#fff",
-      headerRight: () => (
-        <>
-          <MaterialIcons
-            name="refresh"
-            size={24}
-            color="#fff"
-            style={{ marginRight: 20 }}
-            onPress={() => {
-              actualizaDesdeHeader();
-            }}
-          />
-          <MaterialIcons
-            name="monetization-on"
-            size={24}
-            color="#fff"
-            style={{ marginRight: 20 }}
-            onPress={() => {
-              openDialog();
-            }}
-          />
-        </>
-      ),
-    });
-  }, [navigation, fechaDesde, fechaHasta, theme]);
-
-  useFocusEffect(
-    useCallback(() => {
-      actualizaDesdeHeader();
-    }, [fechaDesde, fechaHasta, userData]),
-  );
-  // Filtrar en memoria cada vez que cambian los pickers o los datos
-  useEffect(() => {
-    if (allItems.length > 0) {
-      // console.log("All Items", allItems);
-      const fechaDesdeLocal = toLocalMidnight(fechaDesde);
-      const fechaHastaLocal = toLocalMidnight(fechaHasta);
-
-      const filtered = allItems.filter((item) => {
-        const itemDate = toLocalMidnight(new Date(item.date));
-        return itemDate >= fechaDesdeLocal && itemDate <= fechaHastaLocal;
-      });
-      setItems(filtered);
-    }
-    // console.log("fechaDesdeLocal", toLocalMidnight(fechaDesde));
-    // console.log("fechaHastaLocal", toLocalMidnight(fechaHasta));
-  }, [allItems, fechaDesde, fechaHasta]);
-
-  const actualizaDesdeHeader = useCallback(() => {
-    async function execute() {
-      if (!fechaDesde || !fechaHasta || !userData?.id) return;
-      const updated = await fetchDraws();
-      if (updated) {
-        //showSnackbar("Historial Actualizado Correctamente.", 1);
-      } else {
-        showSnackbar("Error al intentar actualizar el historial.", 3);
-      }
-    }
-    (async () => {
-      try {
-        setLoading(true);
-        await execute();
-      } catch (err) {
-        console.error("Error al intentar actualizar el historial.");
-        showSnackbar("Error al intentar actualizar el historial.", 3);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
-
-  const fetchDraws_old = async () => {
-    const desde = formatDateForAPI(fechaDesde);
-    const hasta = formatDateHastaForAPI(fechaHasta);
-
-    try {
-      const drawsResponse = await fetch(
-        `${backend_url}/api/draw/consolidated/${desde}/${hasta}?userId=${userData.id}`,
-      );
-      const dataDraws = await drawsResponse.json();
-
-      let draws_history = [];
-
-      if (Array.isArray(dataDraws)) {
-        draws_history = dataDraws.map((drawData) => new mDraws(drawData));
-      } else {
-        console.warn("⚠️ 'data draws' no es un array válido:", dataDraws);
-      }
-
-      const bankingResponse = await fetch(
-        `${backend_url}/api/banking/byUser/${userData.id}/${desde}/${hasta}`,
-      );
-      const dataBanking = await bankingResponse.json();
-
-      let banking_history = [];
-
-      if (Array.isArray(dataBanking)) {
-        banking_history = dataBanking.map(
-          (banckingData) => new mBanking(banckingData),
-        );
-      } else {
-        console.warn("⚠️ 'data banking' no es un array válido:", dataBanking);
-      }
-
-      ///** @type {mHistory[]} */
-      const history_history = [];
-
-      if (draws_history && Array.isArray(draws_history)) {
-        draws_history.forEach((draw) => {
-          if (draw.consolidated && draw.priceNumber != null) {
-            const history = {
-              id: draw.id,
-              isDraw: true,
-              description: draw.name,
-              date: draw.consolidatedDate,
-              amount: draw.getTotalDraw() || 0,
-              price: toFloat(draw.price),
-              priceNumber: draw.priceNumber,
-              subTotal: "test",
-              cancelDebt: false,
-              sellerPercent: draw.sellerPercent,
-              revAmount: draw.getTotalRevDraw() || 0,
-              revPrice: draw.revPrice,
-              revSellerPercent: draw.revSellerPercent,
-              isPrizeRev: draw.isPrizeRev,
-            };
-            history_history.push(history);
-          }
-        });
-      }
-
-      if (banking_history && Array.isArray(banking_history)) {
-        banking_history.forEach((banking) => {
-          const history = {
-            id: banking.id,
-            isDraw: false,
-            description: banking.description,
-            date: banking.date,
-            amount: banking.amount,
-            price: 0,
-            priceNumber: 0,
-            subTotal: 0,
-            cancelDebt: banking.cancelDebt,
-            sellerPercent: 0,
-            revAmount: 0,
-            revPrice: 0,
-            revSellerPercent: 0,
-            isPrizeRev: false,
-          };
-          history_history.push(history);
-        });
-      }
-
-      history_history.sort((a, b) => {
-        return new Date(a.date) - new Date(b.date);
-      });
-
-      // setVentaTotalFloat(0);
-      // setcomisionTotalFloat(0);
-      // setpremiosTotalFloat(0);
-      let total = 0;
-      let acumulado = 0;
-      let frezeTotalAmount = false;
-
-      for (const history of history_history) {
-        if (history.cancelDebt === false) {
-          if (history.isDraw === true) {
-            // Calcular comisión
-            history.comision =
-              history.amount * (history.sellerPercent / 100) +
-              history.revAmount * (history.revSellerPercent / 100);
-
-            // Calcular subtotal
-            const subtotal =
-              history.amount +
-              history.revAmount -
-              history.comision -
-              history.price -
-              history.revPrice;
-            history.subTotal = subtotal;
-
-            // setVentaTotalFloat(
-            //   (prev) => prev + history.amount + history.revAmount,
-            // );
-            // setpremiosTotalFloat(
-            //   (prev) => prev + history.price + history.revPrice,
-            // );
-            // setcomisionTotalFloat((prev) => prev + history.comision);
-
-            total += subtotal;
-          } else {
-            // Si no es Draw
-            const subtotal = history.amount + history.revAmount;
-            history.subTotal = subtotal;
-
-            total += parseFloat(subtotal);
-          }
-
-          acumulado += parseFloat(history.subTotal);
-          history.acumulado = acumulado;
-        } else {
-          // Cuando cancelDebt es true, reiniciamos valores
-          history.subTotal = history.amount + history.revAmount;
-          history.subTotal = 0;
-          acumulado = 0;
-          total = 0;
-          frezeTotalAmount = true;
-        }
-      }
-
-      setTotal(total);
-
-      history_history.reverse();
-
-      setItems(history_history);
-      return true;
-    } catch (error) {
-      console.error("Error al obtener draws", error);
-      Alert.alert("Error", "No se pudieron cargar los draws.");
-      return false;
-    }
-  };
-
-  const fetchDraws = async () => {
-    // const desde = formatDateForAPI(fechaDesde);
-    // const hasta = formatDateHastaForAPI(fechaHasta);
+  // Carga de Draws & Banking desde Backend
+  const fetchDraws = useCallback(async () => {
+    if (!userData?.id || !backend_url) return false;
     const hoy = new Date();
     const desde = formatDate(apiDesde, "yyyy-MM-dd");
     const hasta = formatDate(addDays(hoy, 1), "yyyy-MM-dd");
 
     try {
+      // 1. Obtener categorías para conocer la hora límite de cada sorteo
+      const categoryMap = {};
+      try {
+        const catRes = await fetch(
+          `${backend_url}/api/drawCategory/user/${userData.id}`,
+        );
+        if (catRes.ok) {
+          const cats = await catRes.json();
+          if (Array.isArray(cats)) {
+            cats.forEach((c) => {
+              if (c.id && c.limitTime) {
+                categoryMap[c.id] = formatHourStr(c.limitTime);
+              }
+            });
+          }
+        }
+      } catch (e) {
+        console.warn("No se pudieron cargar categorías para hora límite:", e);
+      }
+
+      // 2. Obtener Draws y Banking
       const drawsResponse = await fetch(
         `${backend_url}/api/draw/consolidated/${desde}/${hasta}?userId=${userData.id}`,
       );
       const dataDraws = await drawsResponse.json();
 
       let draws_history = [];
-
       if (Array.isArray(dataDraws)) {
         draws_history = dataDraws.map((drawData) => new mDraws(drawData));
-      } else {
-        console.warn("⚠️ 'data draws' no es un array válido:", dataDraws);
       }
 
       const bankingResponse = await fetch(
@@ -699,24 +229,29 @@ export default function HistorialScreen({ navigation, route }) {
       const dataBanking = await bankingResponse.json();
 
       let banking_history = [];
-
       if (Array.isArray(dataBanking)) {
         banking_history = dataBanking.map(
-          (banckingData) => new mBanking(banckingData),
+          (bankingData) => new mBanking(bankingData),
         );
-      } else {
-        console.warn("⚠️ 'data banking' no es un array válido:", dataBanking);
       }
 
       const history_history = [];
 
       for (const draw of draws_history) {
         if (draw.consolidated && draw.priceNumber != null) {
+          const limitHour =
+            categoryMap[draw.idDrawCategory] ||
+            format(new Date(draw.date), "hh:mm a", {
+              locale: es,
+            }).toUpperCase();
+
           history_history.push({
             id: draw.id,
             isDraw: true,
             description: draw.name,
             date: draw.consolidatedDate,
+            drawDate: draw.date,
+            limitHour,
             amount: toFloat(draw.getTotalDraw()) || 0,
             price: toFloat(draw.price) || 0,
             priceNumber: draw.priceNumber,
@@ -755,7 +290,7 @@ export default function HistorialScreen({ navigation, route }) {
       let ventaTotal = 0;
       let premiosTotal = 0;
       let comisionTotal = 0;
-      let total = 0;
+      let totalAcumulado = 0;
       let acumulado = 0;
 
       for (const history of history_history) {
@@ -780,11 +315,11 @@ export default function HistorialScreen({ navigation, route }) {
             ventaTotal += amount + revAmount;
             premiosTotal += price + revPrice;
             comisionTotal += comision;
-            total += subtotal;
+            totalAcumulado += subtotal;
           } else {
             const subtotal = amount + revAmount;
             history.subTotal = subtotal;
-            total += subtotal;
+            totalAcumulado += subtotal;
           }
 
           acumulado += history.subTotal;
@@ -792,634 +327,709 @@ export default function HistorialScreen({ navigation, route }) {
         } else {
           history.subTotal = 0;
           acumulado = 0;
-          total = 0;
+          totalAcumulado = 0;
         }
       }
 
       setVentaTotalFloat(ventaTotal);
       setpremiosTotalFloat(premiosTotal);
       setcomisionTotalFloat(comisionTotal);
-      setTotal(Number(total) || 0);
-      //setItems([...history_history].reverse());
+      setTotal(Number(totalAcumulado) || 0);
       setAllItems([...history_history].reverse());
 
       return true;
     } catch (error) {
-      console.error("Error al obtener draws", error);
-      Alert.alert("Error", "No se pudieron cargar los draws.");
+      console.error("Error al obtener datos del historial:", error);
+      Alert.alert("Error", "No se pudieron cargar los datos del historial.");
       return false;
     }
+  }, [apiDesde, backend_url, userData?.id]);
+
+  const actualizaHistorial = useCallback(async () => {
+    if (!fechaDesde || !fechaHasta || !userData?.id) return;
+    try {
+      setLoading(true);
+      const ok = await fetchDraws();
+      if (!ok) {
+        showSnackbar("Error al actualizar el historial.", 3);
+      }
+    } catch (err) {
+      console.error(err);
+      showSnackbar("Error al actualizar el historial.", 3);
+    } finally {
+      setLoading(false);
+    }
+  }, [fechaDesde, fechaHasta, userData?.id, fetchDraws, showSnackbar]);
+
+  // Actualizar en el foco
+  useFocusEffect(
+    useCallback(() => {
+      actualizaHistorial();
+    }, [actualizaHistorial]),
+  );
+
+  // Filtrado de elementos por rango de fechas
+  useEffect(() => {
+    if (allItems.length > 0) {
+      const fechaDesdeLocal = toLocalMidnight(fechaDesde);
+      const fechaHastaLocal = toLocalMidnight(fechaHasta);
+
+      const filtered = allItems.filter((item) => {
+        const itemDate = toLocalMidnight(new Date(item.date));
+        return itemDate >= fechaDesdeLocal && itemDate <= fechaHastaLocal;
+      });
+      setItems(filtered);
+    } else {
+      setItems([]);
+    }
+  }, [allItems, fechaDesde, fechaHasta]);
+
+  // Recálculo de totales del periodo filtrado
+  useEffect(() => {
+    let ventaPeriodo = 0;
+    let premiosPeriodo = 0;
+    let comisionPeriodo = 0;
+
+    for (const history of items) {
+      if (!history.cancelDebt && history.isDraw) {
+        const amount = Number(history.amount) || 0;
+        const revAmount = Number(history.revAmount) || 0;
+        const price = Number(history.price) || 0;
+        const revPrice = Number(history.revPrice) || 0;
+        const sellerPercent = Number(history.sellerPercent) || 0;
+        const revSellerPercent = Number(history.revSellerPercent) || 0;
+
+        const comision =
+          amount * (sellerPercent / 100) + revAmount * (revSellerPercent / 100);
+
+        ventaPeriodo += amount + revAmount;
+        premiosPeriodo += price + revPrice;
+        comisionPeriodo += comision;
+      }
+    }
+
+    setVentaTotalFloat(ventaPeriodo);
+    setpremiosTotalFloat(premiosPeriodo);
+    setcomisionTotalFloat(comisionPeriodo);
+  }, [items]);
+
+  // Configuración del Header de Navegación
+  React.useLayoutEffect(() => {
+    navigation.setOptions({
+      title: "HISTORIAL",
+      headerStyle: { backgroundColor: theme.primary },
+      headerTintColor: "#fff",
+      headerRight: () => (
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <TouchableOpacity
+            onPress={actualizaHistorial}
+            style={{ marginRight: 16 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <MaterialIcons name="refresh" size={24} color="#fff" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setDialogVisible(true)}
+            style={{ marginRight: 16 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <MaterialIcons name="analytics" size={24} color="#fff" />
+          </TouchableOpacity>
+        </View>
+      ),
+    });
+  }, [navigation, theme, actualizaHistorial]);
+
+  // Consulta y cobro de tickets premiados
+  const fetchTiemposPremiados = async (drawCategoryId) => {
+    try {
+      setLoading(true);
+      if (!drawCategoryId) {
+        setTiemposPremiados([]);
+        return;
+      }
+      const apkVersion =
+        Constants.manifest?.version || Constants.expoConfig?.version;
+      const response = await fetch(
+        `${backend_url}/api/ticketPrize/draw/${drawCategoryId}?token=${userData.token}`,
+        {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            "jj-apk-version": apkVersion,
+          },
+        },
+      );
+
+      if (response.status === 403) {
+        showSnackbar("⚠️ El usuario no tiene permisos.", 3);
+        logout();
+        setTiemposPremiados([]);
+        return;
+      }
+
+      if (response.status !== 200) {
+        showSnackbar("⚠️ Error al obtener tickets premiados", 3);
+        setTiemposPremiados([]);
+        return;
+      }
+
+      const data = await response.json();
+      const sorted = (data?.data || []).sort((a, b) => b.ticketId - a.ticketId);
+      setTiemposPremiados(sorted);
+    } catch (err) {
+      console.error(err);
+      setTiemposPremiados([]);
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const openTicketsModal = (item) => {
+    Keyboard.dismiss();
+    setCurrentDrawTitle(item.description || "Sorteo");
+    fetchTiemposPremiados(item.id);
+    setDialogTicketsPremiadosVisible(true);
+  };
+
+  const markTicketAsPaid = async (ticket) => {
+    try {
+      const updatedTicket = {
+        ...ticket,
+        isPaid: true,
+        paymentMethod: "Efectivo",
+      };
+
+      const response = await fetch(
+        `${backend_url}/api/ticketPrize/${ticket.id}?token=${userData.token}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updatedTicket),
+        },
+      );
+
+      if (response.status !== 200) {
+        showSnackbar("⚠️ Error al marcar como pagado", 3);
+        return;
+      }
+
+      showSnackbar("✅ Ticket marcado como pagado", 1);
+      await fetchTiemposPremiados(ticket.drawId);
+    } catch (error) {
+      console.error("Error al actualizar ticket:", error);
+      showSnackbar("⚠️ Error de conexión al pagar ticket", 3);
+    }
+  };
+
+  // Filtrado de tickets premiados en el modal
+  const filteredTickets = useMemo(() => {
+    let result = tiemposPremiados;
+
+    if (ticketFilterTab === "pendientes") {
+      result = result.filter((t) => !t.isPaid);
+    } else if (ticketFilterTab === "pagados") {
+      result = result.filter((t) => t.isPaid);
+    }
+
+    if (searchTicketId.trim()) {
+      const q = searchTicketId.toLowerCase().trim();
+      result = result.filter(
+        (t) =>
+          t.ticketId?.toString().includes(q) ||
+          t.ticket?.clientName?.toLowerCase().includes(q),
+      );
+    }
+
+    return result;
+  }, [tiemposPremiados, ticketFilterTab, searchTicketId]);
+
+  const countPagados = useMemo(
+    () => tiemposPremiados.filter((t) => t.isPaid).length,
+    [tiemposPremiados],
+  );
+  const countPendientes = useMemo(
+    () => tiemposPremiados.filter((t) => !t.isPaid).length,
+    [tiemposPremiados],
+  );
+
+  // Render Item unificado (Sorteos y Movimientos con la misma estructura)
+  const renderItem = ({ item }) => {
+    const isDraw = item.isDraw;
+    const countryInfo = isDraw ? getCountryInfo(item.description) : null;
+    const accentColor = isDraw ? countryInfo.color || theme.primary : "#0284C7";
+
+    const mainAmount = isDraw ? Number(item.subTotal) : Number(item.amount);
+    const mainPositive = mainAmount >= 0;
+    const mainLabel = isDraw ? "SUBTOTAL" : "MONTO";
+
+    const totalVentaSorteo = isDraw ? Number(item.amount + item.revAmount) : 0;
+    const totalPremiosSorteo = isDraw ? Number(item.price + item.revPrice) : 0;
+
+    return (
+      <View style={[styles.itemRowCard, { borderLeftColor: accentColor }]}>
+        <View style={styles.itemMainRow}>
+          {/* Icono */}
+          <View
+            style={[styles.itemIconBox, { backgroundColor: accentColor + "1A" }]}
+          >
+            <MaterialIcons
+              name={isDraw ? "confirmation-number" : "account-balance"}
+              size={18}
+              color={accentColor}
+            />
+          </View>
+
+          {/* Título y fecha */}
+          <View style={styles.itemInfoCol}>
+            <View style={styles.itemTitleRow}>
+              <Text style={styles.itemTitle} numberOfLines={1}>
+                {item.description}
+              </Text>
+              {isDraw && (
+                <View
+                  style={[
+                    styles.winnerBadge,
+                    {
+                      backgroundColor: item.isPrizeRev ? "#DC2626" : "#0F172A",
+                    },
+                  ]}
+                >
+                  <Text style={styles.winnerBadgeText}>
+                    #{convertNumero(parseInt(`${item.priceNumber}`))}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.itemSubtitle}>
+              {isDraw
+                ? `${format(new Date(item.date), "dd/MM/yyyy", { locale: es })} • ${item.limitHour || "00:00"}`
+                : format(new Date(item.date), "dd/MM/yyyy • hh:mm a", {
+                    locale: es,
+                  })}
+            </Text>
+            {!isDraw && item.cancelDebt && (
+              <View style={styles.cancelDebtBadge}>
+                <Text style={styles.cancelDebtText}>CUENTA LIQUIDADA</Text>
+              </View>
+            )}
+          </View>
+
+          {/* Monto principal + Acumulado (alineados a la derecha) */}
+          <View style={styles.itemAmountCol}>
+            <Text style={styles.metricCellLabel}>{mainLabel}</Text>
+            <Text
+              style={[
+                styles.itemMainAmount,
+                { color: mainPositive ? "#16A34A" : "#DC2626" },
+              ]}
+            >
+              {!isDraw && mainPositive ? "+" : ""}
+              {formatCurrency(mainAmount)}
+            </Text>
+            <Text style={styles.acumuladoInline}>
+              Acum. {formatCurrency(item.acumulado)}
+            </Text>
+          </View>
+        </View>
+
+        {/* Franja inferior para métricas del sorteo */}
+        {isDraw && (
+          <View style={styles.drawMetricsStrip}>
+            <View style={styles.metricCell}>
+              <Text style={styles.metricCellLabel}>VENTA</Text>
+              <Text style={styles.metricCellValue} numberOfLines={1}>
+                {formatCurrency(totalVentaSorteo)}
+              </Text>
+            </View>
+            <View style={styles.metricCell}>
+              <Text style={styles.metricCellLabel}>COMISIÓN</Text>
+              <Text style={styles.metricCellValue} numberOfLines={1}>
+                {formatCurrency(item.comision)}
+              </Text>
+            </View>
+            <View style={styles.metricCell}>
+              <Text style={styles.metricCellLabel}>PREMIOS</Text>
+              <Text
+                style={[
+                  styles.metricCellValue,
+                  { color: totalPremiosSorteo > 0 ? "#DC2626" : "#475569" },
+                ]}
+                numberOfLines={1}
+              >
+                {formatCurrency(totalPremiosSorteo)}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.btnPremiadosCompact}
+              onPress={() => openTicketsModal(item)}
+              activeOpacity={0.7}
+            >
+              <MaterialIcons name="receipt" size={15} color={theme.primary} />
+              <Text style={[styles.btnPremiadosText, { color: theme.primary }]}>
+                Premiados
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  const balancePeriodo =
+    ventaTotalFloat - comisionTotalFloat - premiosTotalFloat;
 
   return (
     <Provider>
       <View style={styles.container}>
         {loading && (
           <TouchableWithoutFeedback onPress={() => {}}>
-            <View
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                backgroundColor: "rgba(0,0,0,0.4)",
-                justifyContent: "center",
-                alignItems: "center",
-                zIndex: 9999, // asegurarse de que esté encima de todo
-              }}
-            >
-              <ActivityIndicator size="large" color="#fff" />
+            <View style={styles.loadingOverlay}>
+              <ActivityIndicator size="large" color={theme.primary} />
             </View>
           </TouchableWithoutFeedback>
         )}
 
-        {/* Formulario y Lista */}
-        <View style={[styles.formAndListContainer, isWeb && styles.webLayout]}>
-          {/* Formulario */}
+        {/* Contenedor Principal (2 paneles en Web Grande igual que Venta 2) */}
+        <View
+          style={[
+            styles.contentWrapper,
+            isMediumScreen && styles.contentWrapperWide,
+          ]}
+        >
+          {/* PANEL IZQUIERDO: Card de Filtros + Card de KPIs */}
           <View
-            style={[styles.formContainer, isWeb && styles.webFormContainer]}
+            style={
+              isMediumScreen
+                ? [styles.leftPanel, width < 960 && styles.leftPanelCompact]
+                : styles.topPanelMobile
+            }
           >
-            <View style={styles.formRow}>
-              {Platform.OS === "web" ? (
-                <>
-                  <View style={styles.datePickerWrapper}>
-                    <DatePickerWeb
-                      value={fechaDesde}
-                      style={{ flex: 1, maxWidth: "1000px", minWidth: 0 }} // 🔹 rompe el max-width interno
-                      onChange={(date) => {
-                        //handleFechaDesdeChange(null, date);
-                        setfechaDesde(date);
-                      }}
-                    />
-                  </View>
-                </>
-              ) : (
-                <>
-                  <Pressable
-                    onPress={() => setShowPickerDesde(true)}
-                    style={styles.inputSmall}
+            {/* 1. CARD DE FILTROS RÁPIDOS Y FECHAS */}
+            <View style={styles.filterCard}>
+              <View style={styles.segmentedControl}>
+                <TouchableOpacity
+                  style={[
+                    styles.segmentedTab,
+                    activePreset === "mes" && styles.segmentedTabActive,
+                  ]}
+                  onPress={() => handleSelectPreset("mes")}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.segmentedText,
+                      activePreset === "mes" && {
+                        color: theme.primary,
+                        fontWeight: "700",
+                      },
+                    ]}
                   >
-                    <Text>{formattedFechaDesde || "Fecha desde"}</Text>
-                  </Pressable>
-
-                  {showPickerDesde && (
-                    <DateTimePicker
-                      value={fechaDesde}
-                      mode="date"
-                      display={
-                        Platform.OS === "android" ? "calendar" : "default"
-                      }
-                      onChange={handleFechaDesdeChange}
-                    />
-                  )}
-                </>
-              )}
-
-              {Platform.OS === "web" ? (
-                <>
-                  <View style={styles.datePickerWrapper}>
-                    <DatePickerWeb
-                      value={fechaHasta}
-                      onChange={(date) => {
-                        //handleFechaHastaChange(null, date);
-                        setfechaHasta(date);
-                      }}
-                    />
-                  </View>
-                </>
-              ) : (
-                <>
-                  <Pressable
-                    onPress={() => setShowPickerHasta(true)}
-                    style={styles.inputSmall}
+                    Mes Actual
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.segmentedTab,
+                    activePreset === "semana" && styles.segmentedTabActive,
+                  ]}
+                  onPress={() => handleSelectPreset("semana")}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.segmentedText,
+                      activePreset === "semana" && {
+                        color: theme.primary,
+                        fontWeight: "700",
+                      },
+                    ]}
                   >
-                    <Text>{formattedFechaHasta || "Fecha hasta"}</Text>
-                  </Pressable>
+                    Esta Semana
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.segmentedTab,
+                    activePreset === "hoy" && styles.segmentedTabActive,
+                  ]}
+                  onPress={() => handleSelectPreset("hoy")}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.segmentedText,
+                      activePreset === "hoy" && {
+                        color: theme.primary,
+                        fontWeight: "700",
+                      },
+                    ]}
+                  >
+                    Hoy
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.segmentedTabIcon,
+                    (showCustomDates || activePreset === "custom") &&
+                      styles.segmentedTabActive,
+                  ]}
+                  onPress={() => handleSelectPreset("custom")}
+                  activeOpacity={0.7}
+                >
+                  <MaterialIcons
+                    name="date-range"
+                    size={18}
+                    color={
+                      showCustomDates || activePreset === "custom"
+                        ? theme.primary
+                        : "#64748B"
+                    }
+                  />
+                </TouchableOpacity>
+              </View>
 
-                  {showPickerHasta && (
-                    <DateTimePicker
-                      value={fechaHasta}
-                      mode="date"
-                      display={
-                        Platform.OS === "android" ? "calendar" : "default"
-                      }
-                      onChange={handleFechaHastaChange}
-                    />
+              {/* Rango Personalizado Expandible dentro de la misma Card */}
+              {showCustomDates && (
+                <View style={styles.customDateRow}>
+                  {Platform.OS === "web" ? (
+                    <>
+                      <View style={styles.webDateItem}>
+                        <DatePickerWeb
+                          value={fechaDesde}
+                          isDropdown={true}
+                          onChange={(d) => setfechaDesde(d)}
+                        />
+                      </View>
+                      <View style={styles.webDateItem}>
+                        <DatePickerWeb
+                          value={fechaHasta}
+                          isDropdown={true}
+                          onChange={(d) => setfechaHasta(d)}
+                        />
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <Pressable
+                        style={styles.nativeDateButton}
+                        onPress={() => setShowPickerDesde(true)}
+                      >
+                        <MaterialIcons name="event" size={16} color="#64748B" />
+                        <Text style={styles.nativeDateText}>
+                          {formatDate(fechaDesde, "dd/MM/yyyy")}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={styles.nativeDateButton}
+                        onPress={() => setShowPickerHasta(true)}
+                      >
+                        <MaterialIcons name="event" size={16} color="#64748B" />
+                        <Text style={styles.nativeDateText}>
+                          {formatDate(fechaHasta, "dd/MM/yyyy")}
+                        </Text>
+                      </Pressable>
+
+                      {showPickerDesde && (
+                        <DateTimePicker
+                          value={fechaDesde}
+                          mode="date"
+                          display={
+                            Platform.OS === "android" ? "calendar" : "spinner"
+                          }
+                          onChange={handleFechaDesdeChange}
+                        />
+                      )}
+                      {showPickerHasta && (
+                        <DateTimePicker
+                          value={fechaHasta}
+                          mode="date"
+                          display={
+                            Platform.OS === "android" ? "calendar" : "spinner"
+                          }
+                          onChange={handleFechaHastaChange}
+                        />
+                      )}
+                    </>
                   )}
-                </>
+                </View>
               )}
+            </View>
+
+            {/* 2. CARD DE KPIS (Grid 2x2 limpio con divisores internos, sin texto 'A favor:') */}
+            <View style={styles.kpiCardUnified}>
+              <View style={styles.kpiGridRow}>
+                <View style={[styles.kpiCell, styles.kpiCellRightBorder]}>
+                  <Text style={styles.kpiLabel}>Ganancia</Text>
+                  <Text
+                    style={[
+                      styles.kpiAmountMain,
+                      { color: balancePeriodo >= 0 ? "#16A34A" : "#DC2626" },
+                    ]}
+                  >
+                    {formatCurrency(balancePeriodo)}
+                  </Text>
+                </View>
+
+                <View style={styles.kpiCell}>
+                  <Text style={styles.kpiLabel}>Venta reportada</Text>
+                  <Text style={styles.kpiAmountDark}>
+                    {formatCurrency(ventaTotalFloat)}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.kpiRowSeparator} />
+
+              <View style={styles.kpiGridRow}>
+                <View style={[styles.kpiCell, styles.kpiCellRightBorder]}>
+                  <Text style={styles.kpiLabel}>Premio</Text>
+                  <Text
+                    style={[
+                      styles.kpiAmountAccent,
+                      { color: premiosTotalFloat > 0 ? "#DC2626" : "#475569" },
+                    ]}
+                  >
+                    {formatCurrency(premiosTotalFloat)}
+                  </Text>
+                </View>
+
+                <View style={styles.kpiCell}>
+                  <Text style={styles.kpiLabel}>Comisión</Text>
+                  <Text
+                    style={[
+                      styles.kpiAmountAccent,
+                      { color: comisionTotalFloat > 0 ? "#B91C1C" : "#475569" },
+                    ]}
+                  >
+                    {formatCurrency(comisionTotalFloat)}
+                  </Text>
+                </View>
+              </View>
             </View>
           </View>
 
-          {/* Lista */}
-          <View style={[styles.listContainer, !isWeb && { marginTop: 0 }]}>
-            <FlatList
-              data={items}
-              renderItem={renderItem}
-              keyExtractor={(item) => item.id.toString()}
-              style={{ marginTop: 0 }}
-              ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
-            />
+          {/* PANEL DERECHO: Meta Barra + Contenedor de Movimientos (Estilo Venta 2) */}
+          <View style={styles.rightPanel}>
+            {isMediumScreen && (
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionHeaderText}>MOVIMIENTOS</Text>
+                <View style={styles.sectionCountBadge}>
+                  <Text style={styles.sectionCountText}>
+                    {items.length}{" "}
+                    {items.length === 1 ? "registro" : "registros"}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <View
+              style={
+                isMediumScreen
+                  ? styles.movementsCardDesktop
+                  : styles.movementsWrapperMobile
+              }
+            >
+              <FlatList
+                data={items}
+                renderItem={renderItem}
+                keyExtractor={(item) => item.id.toString()}
+                contentContainerStyle={styles.listContent}
+                showsVerticalScrollIndicator={false}
+                ListEmptyComponent={() => (
+                  <View style={styles.emptyContainer}>
+                    <MaterialIcons
+                      name="receipt-long"
+                      size={48}
+                      color="#CBD5E1"
+                    />
+                    <Text style={styles.emptyTitle}>Sin movimientos</Text>
+                    <Text style={styles.emptySubtitle}>
+                      No se registraron sorteos ni abonos en el periodo
+                      seleccionado.
+                    </Text>
+                  </View>
+                )}
+              />
+            </View>
           </View>
         </View>
 
-        {/* Total */}
+        {/* 4. FOOTER (Estilo Venta 2) */}
         <View style={styles.totalBar}>
-          <View style={{ flexDirection: "row", width: "100%" }}>
-            <View style={{ flex: 1 }}>
-              {total > 0 && (
-                <View
-                  style={{
-                    flex: 1,
-                    flexDirection: "row",
-                    alignItems: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 20,
-                      height: 20,
-                      backgroundColor: "green",
-                      borderRadius: 4,
-                    }}
-                  />
-                  <Text style={{ marginLeft: 4, fontSize: 20, minWidth: 500 }}>
-                    DEBO
-                  </Text>
-                </View>
-              )}
-              {total < 0 && (
-                <View
-                  style={{
-                    flex: 1,
-                    flexDirection: "row",
-                    alignItems: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 20,
-                      height: 20,
-                      backgroundColor: "red",
-                      borderRadius: 4,
-                    }}
-                  />
-                  <Text style={{ marginLeft: 4, fontSize: 20, minWidth: 500 }}>
-                    ME DEBEN
-                  </Text>
-                </View>
-              )}
-              {total === 0 && (
-                <View
-                  style={{
-                    flex: 1,
-                    flexDirection: "row",
-                    alignItems: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 20,
-                      height: 20,
-                      backgroundColor: "black",
-                      borderRadius: 4,
-                    }}
-                  />
-                  <Text
-                    style={{
-                      marginLeft: 4,
-                      fontSize: 20,
-                      minWidth: 500,
-                      alignItems: "center",
-                    }}
-                  >
-                    SIN DEUDA
-                  </Text>
-                </View>
-              )}
+          <View style={styles.totalBarLeft}>
+            <View
+              style={[
+                styles.statusPill,
+                total > 0
+                  ? { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }
+                  : total < 0
+                  ? { backgroundColor: "#FEE2E2", borderColor: "#FCA5A5" }
+                  : { backgroundColor: "#F1F5F9", borderColor: "#CBD5E1" },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusPillText,
+                  {
+                    color:
+                      total > 0
+                        ? "#16A34A"
+                        : total < 0
+                        ? "#DC2626"
+                        : "#475569",
+                  },
+                ]}
+              >
+                {total > 0 ? "DEBO" : total < 0 ? "ME DEBEN" : "AL DÍA"}
+              </Text>
             </View>
+          </View>
+
             <View style={styles.totalTextGroup}>
-              {/* <Text style={styles.totalText}>TOTAL: </Text> */}
+              <Text style={styles.totalLabel}>TOTAL:</Text>
               <Text
                 style={[
                   styles.totalValue,
-                  { color: total < 0 ? "red" : total > 0 ? "green" : "black" },
+                  {
+                    color:
+                      total > 0 ? "#16A34A" : total < 0 ? "#DC2626" : "#0F172A",
+                  },
                 ]}
               >
-                TOTAL: ₡{total.toFixed(0)}
+                {formatCurrency(Math.abs(total))}
               </Text>
             </View>
           </View>
-        </View>
-      </View>
 
-      <Portal>
-        {/* Diálogo Comision */}
-        <Dialog
+        {/* PORTAL: DIÁLOGO DE INFORMACIÓN / RESUMEN */}
+        <Portal>
+        {/* Modal de Resumen del Periodo (Top Sheet / Web Dialog) */}
+        <HistorialResumenModal
           visible={dialogVisible}
-          onDismiss={closeDialog}
-          style={[
-            {
-              backgroundColor: "white", // Fondo blanco
-              borderRadius: 10, // Bordes redondeados
-              marginHorizontal: 20, // Margen lateral
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 4, // sombra en Android
-              shadowColor: "#000", // sombra en iOS
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          {/* <Dialog.Title style={{ flexDirection: "row", alignItems: "center" }}>
-            <View style={styles.row}>
-              <MaterialIcons name="qr-code" size={35} color="#000" />
-              <Text
-                style={{ marginLeft: 8, fontWeight: "bold", color: "#000" }}
-              >
-                CATEGORÍAS PREDETERMINADAS
-              </Text>
-            </View>
-          </Dialog.Title> */}
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons name="qr-code" size={35} color="#000" />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                }}
-              >
-                INFORMACIÓN
-              </Text>
-            </View>
-            <>
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "center",
-                  alignItems: "center", // opcional: centra verticalmente también
-                  pointerEvents: "none",
-                }}
-              >
-                <TextInput
-                  placeholder="Desde"
-                  value={formattedFechaDesde}
-                  keyboardType="numeric"
-                  editable={false}
-                  disabled={false}
-                  style={[
-                    styles.input,
-                    {
-                      textAlign: "center",
-                      width: 140,
-                      marginRight: 10,
-                      padding: 8,
-                    },
-                  ]}
-                />
-                <TextInput
-                  placeholder="Hasta"
-                  value={formattedFechaHasta}
-                  keyboardType="numeric"
-                  editable={false}
-                  disabled={false}
-                  style={[
-                    styles.input,
-                    {
-                      marginTop: 0,
-                      textAlign: "center",
-                      width: 140,
-                      padding: 8,
-                    },
-                  ]}
-                />
-              </View>
-              <View style={{ alignItems: "center", marginTop: 10 }}>
-                {/* Línea: Venta */}
-                <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                  <Text style={styles.labelLeft}>VENTA:</Text>
-                  <Text style={styles.labelRight}>
-                    ₡{ventaTotalFloat.toFixed(0)}
-                  </Text>
-                </View>
+          onClose={() => setDialogVisible(false)}
+          fechaDesde={fechaDesde}
+          fechaHasta={fechaHasta}
+          ventaTotalFloat={ventaTotalFloat}
+          comisionTotalFloat={comisionTotalFloat}
+          premiosTotalFloat={premiosTotalFloat}
+          balancePeriodo={balancePeriodo}
+          formatCurrency={formatCurrency}
+        />
 
-                {/* Línea: Comisión */}
-                <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                  <Text style={styles.labelLeft}>COMISIÓN:</Text>
-                  <Text style={styles.labelRight}>
-                    ₡{comisionTotalFloat.toFixed(0)}
-                  </Text>
-                </View>
-
-                {/* Línea: Premios */}
-                <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                  <Text style={styles.labelLeft}>PREMIOS:</Text>
-                  <Text style={styles.labelRight}>
-                    ₡{premiosTotalFloat.toFixed(0)}
-                  </Text>
-                </View>
-              </View>
-            </>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={closeDialog}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-
-        {/* Diálogo Tiempos Premiados */}
-        <Dialog
+        {/* Modal de Tickets Premiados (Bottom Sheet / Web Dialog) */}
+        <HistorialTicketsPremiadosModal
           visible={dialogTicketsPremiadosVisible}
-          onDismiss={closeDialogTicketsPremiados}
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 4,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons
-                name="format-list-numbered"
-                size={35}
-                color="#000"
-              />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                }}
-              >
-                TIEMPOS PREMIADOS
-              </Text>
-            </View>
-
-            {loading ? (
-              // ⬅️ Spinner mientras carga
-              <View
-                style={{
-                  height: 200,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
-                <ActivityIndicator size="large" color="green" />
-                <Text style={{ marginTop: 10 }}>
-                  Cargando tiempos Premiados...
-                </Text>
-              </View>
-            ) : (
-              // ⬅️ tu lista normal
-
-              <View style={{ maxHeight: height * 0.6 }}>
-                <TextInput
-                  placeholder="Buscar por código..."
-                  value={searchTicketId}
-                  onChangeText={setSearchTicketId}
-                  style={{
-                    marginHorizontal: 10,
-                    marginBottom: 8,
-                    padding: 8,
-                    borderBottomWidth: 1,
-                    borderColor: "#ccc",
-                    borderRadius: 3,
-                    fontSize: 14,
-                    backgroundColor: "#fff",
-                  }}
-                />
-
-                <ScrollView
-                  contentContainerStyle={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 10,
-                  }}
-                >
-                  {tiemposFiltrados.map((item, index) => {
-                    const esSeleccionado =
-                      tiempoSeleccionado?.ticketId === item.ticketId;
-
-                    return (
-                      <View
-                        key={item.ticketId || index}
-                        style={{
-                          paddingVertical: 10,
-                          borderBottomWidth: 1,
-                          borderBottomColor: "#eee",
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          position: "relative", // Necesario para que el sello se posicione sobre este contenedor
-                          overflow: "hidden",
-                        }}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                            }}
-                          >
-                            <Text style={{ fontWeight: "bold" }}>
-                              Código: # {item.ticketId || ""}
-                            </Text>
-                            <Text style={{ fontWeight: "bold" }}>
-                              Premiado: #{" "}
-                              {convertNumero(
-                                parseInt(`${item.winningNumber}`),
-                              ) || ""}
-                            </Text>
-                          </View>
-
-                          <Text style={{ fontWeight: "bold" }}>
-                            Cliente: {item.ticket.clientName || "Sin nombre"}
-                          </Text>
-                          <Text style={{ color: "#555" }}>
-                            Fecha:{" "}
-                            {formatDateLocal(
-                              item.updatedAt,
-                              "dd/MM/yyy hh:mm:ss a",
-                            )}
-                          </Text>
-
-                          <Text>Premio: {item.normalPrize}</Text>
-                          {item.isReventado && (
-                            <Text>Premio Reventado: {item.reventadoPrize}</Text>
-                          )}
-                          <Text style={{ fontWeight: "bold" }}>
-                            Premio Total a pagar: {item.totalPrize}
-                          </Text>
-
-                          {/* Estado solo si está pendiente */}
-                          {/* {!item.isPaid && (
-                          <Text
-                            style={{
-                              marginTop: 5,
-                              fontWeight: "bold",
-                              color: "red",
-                              alignSelf: "flex-end",
-                            }}
-                          >
-                            Pendiente de pago
-                          </Text>
-                        )} */}
-
-                          {/* Botón pagar si está pendiente */}
-                          {!item.isPaid && (
-                            <Button
-                              mode="contained"
-                              textColor="green"
-                              style={{
-                                marginTop: 5,
-                                borderRadius: 3,
-                                backgroundColor: "white",
-                                alignSelf: "flex-end",
-                              }}
-                              onPress={() => {
-                                showConfirm({
-                                  message: `¿Pagar el ticket # ${item.ticketId} ?`,
-                                  onConfirm: () => markTicketAsPaid(item),
-                                });
-                              }}
-                            >
-                              PAGAR
-                            </Button>
-                          )}
-                        </View>
-
-                        {/* {esSeleccionado && (
-                        <MaterialIcons
-                          name="check-circle"
-                          size={24}
-                          color="green"
-                        />
-                      )} */}
-
-                        {/* Sello ANULADO diagonal */}
-                        {item.isPaid === true && (
-                          <View
-                            style={{
-                              position: "absolute",
-                              top: "60%",
-                              right: "-15%",
-                              transform: [{ rotate: "-30deg" }],
-                              backgroundColor: "rgba(76, 175, 80, 0.2)",
-                              paddingHorizontal: 85,
-                              paddingVertical: 5,
-                              zIndex: -10,
-                            }}
-                          >
-                            <Text
-                              style={{
-                                color: "green",
-                                fontWeight: "bold",
-                                fontSize: 18,
-                                letterSpacing: 2,
-                                textTransform: "uppercase",
-                              }}
-                            >
-                              PAGADO
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            )}
-          </Dialog.Content>
-          <Dialog.Actions
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            {/* Contadores en columna con fuente monoespaciada */}
-            <View style={{ flexDirection: "column" }}>
-              <Text
-                style={{
-                  fontWeight: "bold",
-                  color: "green",
-                  fontFamily: "monospace",
-                }}
-              >
-                Pagados : {tiemposPremiados.filter((t) => t.isPaid).length}
-              </Text>
-              <Text
-                style={{
-                  fontWeight: "bold",
-                  color: "red",
-                  fontFamily: "monospace",
-                }}
-              >
-                Pendientes: {tiemposPremiados.filter((t) => !t.isPaid).length}
-              </Text>
-            </View>
-
-            {/* Botón cerrar */}
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white",
-                borderRadius: 3,
-              }}
-              onPress={closeDialogTicketsPremiados}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+          onClose={() => setDialogTicketsPremiadosVisible(false)}
+          currentDrawTitle={currentDrawTitle}
+          tiemposPremiados={tiemposPremiados}
+          formatCurrency={formatCurrency}
+          markTicketAsPaid={markTicketAsPaid}
+          showConfirm={showConfirm}
+        />
+        </Portal>
+      </View>
     </Provider>
   );
 }
@@ -1427,271 +1037,667 @@ export default function HistorialScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
-    paddingRight: 16,
-    paddingLeft: 16,
-    paddingBottom: 16,
-    justifyContent: "flex-start",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 14,
+    paddingBottom: 12,
   },
-  header: {
+  contentWrapper: {
+    flex: 1,
+    minHeight: 0,
+    marginTop: 12,
+    flexDirection: "column",
+  },
+  contentWrapperWide: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    paddingBottom: 10,
-    marginBottom: 10,
+    gap: 16,
   },
-  headerIcons: {
+  leftPanel: {
+    width: 380,
+    minWidth: 360,
+  },
+  leftPanelCompact: {
+    width: 320,
+    minWidth: 300,
+  },
+  topPanelMobile: {
+    width: "100%",
+  },
+  rightPanel: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  sectionHeaderText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.5,
+  },
+  sectionCountBadge: {
+    backgroundColor: "#E2E8F0",
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 12,
+  },
+  sectionCountText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  movementsCardDesktop: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  movementsWrapperMobile: {
+    flex: 1,
+    minHeight: 0,
+  },
+  loadingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(255,255,255,0.7)",
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 9999,
+  },
+
+  // 1. Card de Filtros rápidos y fechas (Estilo formCard de Venta 2)
+  filterCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentedControl: {
+    flexDirection: "row",
+    backgroundColor: "#EEF2F6",
+    padding: 3,
+    borderRadius: 8,
+    gap: 3,
+    width: "100%",
+  },
+  segmentedTab: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  segmentedTabIcon: {
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  segmentedTabActive: {
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  segmentedText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#64748B",
+  },
+
+  // Fechas Personalizadas dentro de filterCard
+  customDateRow: {
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "center",
+    marginTop: 10,
+  },
+  webDateItem: {
+    flex: 1,
+  },
+  nativeDateButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F1F5F9",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    gap: 6,
+  },
+  nativeDateText: {
+    fontSize: 13,
+    color: "#1E293B",
+    fontWeight: "500",
+  },
+
+  // 2. Dashboard de KPIs (Grid 2x2 con Divisores Internos, estilo entryCard de Venta 2)
+  kpiCardUnified: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  kpiGridRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  kpiRowSeparator: {
+    height: 1,
+    backgroundColor: "#EEF2F6",
+    marginHorizontal: 6,
+  },
+  kpiCell: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+  },
+  kpiCellRightBorder: {
+    borderRightWidth: 1,
+    borderRightColor: "#EEF2F6",
+  },
+  kpiLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#64748B",
+    marginBottom: 4,
+    textTransform: "uppercase",
+  },
+  kpiAmountMain: {
+    fontSize: 17,
+    fontWeight: "bold",
+  },
+  kpiAmountDark: {
+    fontSize: 17,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+  kpiAmountAccent: {
+    fontSize: 17,
+    fontWeight: "bold",
+  },
+
+  // 3. Listado y Cards (estructura unificada Sorteo / Movimiento)
+  listContent: {
+    paddingBottom: 6,
+  },
+  itemRowCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderLeftWidth: 4,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  itemMainRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  icon: {
-    paddingHorizontal: 4,
-  },
-  title: { fontSize: 20, fontWeight: "bold" },
-  dropdown: {
-    position: "absolute",
-    right: 16,
-    top: 50,
-    backgroundColor: "#fff",
-    elevation: 5,
-    borderRadius: 4,
-  },
-  menuItem: {
-    padding: 12,
-    fontSize: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
-  },
-  formAndListContainer: {
-    flexDirection: "column",
-    marginTop: 20,
-    flex: 1,
-  },
-  webLayout: {
-    flexDirection: "row",
-  },
-  formContainer: {
-    marginBottom: 20,
-  },
-  webFormContainer: {
-    marginRight: 20,
-    minWidth: 410,
-  },
-  listContainer: {
-    flex: 1,
-    maxHeight: 900, // puedes ajustar esto según el diseño deseado
-  },
-  formRow: {
-    flexDirection: "row",
-    justifyContent: "center", // 🔹 centra todo el bloque
-    alignItems: "center",
-    gap: 16, // espacio entre ellos
-    marginBottom: 10,
-  },
-  datePickerWrapper: {
-    flex: 1, // 🔹 ambos ocupan el mismo ancho
-    maxWidth: 250, // opcional para que no se estiren demasiado en web
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  itemRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 0,
-    borderTopWidth: 0,
-    borderColor: "#eee",
-    margin: 4,
-  },
-  itemRowRev: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderColor: "#eee",
-  },
-  itemLeft: {
-    fontWeight: "bold",
-    fontSize: 16,
-    marginLeft: 70,
-  },
-  itemRight: {
-    fontWeight: "bold",
-    fontSize: 16,
-    marginRight: 70,
-  },
-  input: {
-    borderBottomWidth: 1,
-    borderColor: "#ccc",
-    padding: 8,
-    marginBottom: 10,
-  },
-  // label: {
-  //   padding: 8,
-  //   marginBottom: 10,
-  //   fontWeight: "bold",
-  //   minWidth: 140,
-  //   marginTop: 0,
-  //   textAlign: "center",
-  //   width: 140,
-  // },
-  labelLeft: {
-    padding: 8,
-    marginBottom: 10,
-    fontWeight: "bold",
-    minWidth: 140,
-    marginTop: 0,
-    textAlign: "left",
-    width: 140,
-  },
-  labelRight: {
-    padding: 8,
-    marginBottom: 10,
-    fontWeight: "bold",
-    minWidth: 140,
-    marginTop: 0,
-    textAlign: "right",
-    width: 140,
-  },
-  inputSmall: {
-    flex: 1,
-    borderBottomWidth: 1,
-    borderColor: "#ccc",
-    padding: 8,
-  },
-  switchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-    gap: 8,
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
+  itemIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
     justifyContent: "center",
     alignItems: "center",
-    marginTop: 0,
-    backgroundColor: "#ccc",
-    borderRadius: 8,
   },
-  montoContainer: {
-    flexDirection: "column",
-    justifyContent: "space-between",
-    height: 80,
+  itemInfoCol: {
     flex: 1,
+    minWidth: 0,
   },
-  item: {
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderColor: "#eee",
+  itemTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
-  itemTitle: { fontWeight: "bold" },
-  itemSubtitle: { color: "#666", fontWeight: "normal" },
+  itemTitle: {
+    fontSize: 13,
+    fontWeight: "bold",
+    color: "#0F172A",
+    flexShrink: 1,
+  },
+  winnerBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  winnerBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "bold",
+  },
+  itemSubtitle: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 2,
+  },
+  cancelDebtBadge: {
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    alignSelf: "flex-start",
+    marginTop: 4,
+  },
+  cancelDebtText: {
+    fontSize: 10,
+    fontWeight: "bold",
+    color: "#DC2626",
+  },
+  drawMetricsInlineDesktop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+    paddingHorizontal: 8,
+  },
+  metricCellDesktop: {
+    alignItems: "center",
+    minWidth: 68,
+  },
+  itemAmountCol: {
+    alignItems: "flex-end",
+    minWidth: 100,
+  },
+  itemMainAmount: {
+    fontSize: 15,
+    fontWeight: "bold",
+  },
+  acumuladoInline: {
+    fontSize: 11,
+    color: "#64748B",
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  drawMetricsStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+    gap: 8,
+  },
+  metricCell: {
+    flex: 1,
+    minWidth: 0,
+  },
+  metricCellLabel: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#94A3B8",
+    marginBottom: 1,
+  },
+  metricCellValue: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  btnPremiadosCompact: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F8FAFC",
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  btnPremiadosText: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+
+  // Empty State
+  emptyContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 48,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: "bold",
+    color: "#475569",
+    marginTop: 8,
+  },
+  emptySubtitle: {
+    fontSize: 12,
+    color: "#94A3B8",
+    textAlign: "center",
+    marginTop: 4,
+    maxWidth: 260,
+  },
+
+  // 4. Footer (idéntico a Venta 2)
   totalBar: {
-    marginTop: 10,
+    marginTop: 8,
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingTop: 10,
+    alignItems: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: "#ffffff",
     borderTopWidth: 1,
-    borderColor: "#ccc",
+    borderColor: "#E2E8F0",
+    borderRadius: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  totalBarLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  iconButton: {
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  statusPillText: {
+    fontSize: 15,
+    fontWeight: "800",
   },
   totalTextGroup: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    flexShrink: 1,
-    gap: 8, // si usas React Native >= 0.71, si no, usa marginRight
+    alignItems: "center",
+    gap: 6,
   },
-  totalText: {
-    fontWeight: "bold",
-    fontSize: 20,
-    minWidth: 0,
+  totalLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#334155",
   },
   totalValue: {
-    fontSize: 20,
-    marginLeft: 4,
+    fontSize: 18,
     fontWeight: "bold",
-    minWidth: 250,
-    textAlign: "right",
   },
-  circle: {
-    borderRadius: 12,
-    width: 24,
-    height: 24,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 5,
-    // Sombra en iOS
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
 
-    // Sombra en Android
-    elevation: 4,
+  // Modales
+  handleBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#CBD5E1",
+    alignSelf: "center",
+    marginVertical: 8,
   },
-  circleText: {
-    color: "black",
+  modalDialog: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+  },
+  modalTitle: {
+    paddingBottom: 0,
+  },
+  modalHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  modalTitleInline: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#0F172A",
+    marginLeft: 8,
+  },
+  modalDrawTitleInline: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#64748B",
+    marginLeft: 6,
+    flexShrink: 1,
+  },
+  modalTitleText: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+  modalSubTitleText: {
+    fontSize: 12,
+    color: "#64748B",
+  },
+  modalDateBadge: {
+    backgroundColor: "#F1F5F9",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    alignSelf: "flex-start",
+    marginBottom: 14,
+  },
+  modalDateText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  modalBreakdownList: {
+    gap: 10,
+  },
+  breakdownRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  breakdownRowHighlight: {
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  breakdownLabel: {
+    fontSize: 13,
+    color: "#64748B",
+  },
+  breakdownValue: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#0F172A",
+  },
+  breakdownLabelBold: {
+    fontSize: 14,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+  breakdownValueBold: {
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+
+  // Modal Tickets Premiados
+  ticketTabsContainer: {
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 10,
+  },
+  ticketTab: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+  },
+  ticketTabText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  ticketTabTextActive: {
+    color: "#FFFFFF",
+  },
+  ticketSearchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+    marginBottom: 12,
+    gap: 6,
+  },
+  ticketSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: "#0F172A",
+    padding: 0,
+  },
+  ticketCard: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  ticketCardPaid: {
+    opacity: 0.85,
+    backgroundColor: "#F1F5F9",
+  },
+  ticketCardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
+  },
+  ticketCardId: {
+    fontSize: 14,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+  ticketCardClient: {
+    fontSize: 12,
+    color: "#64748B",
+  },
+  ticketBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  ticketNumBadge: {
+    backgroundColor: "#E2E8F0",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  ticketNumBadgeText: {
+    fontSize: 12,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+  ticketPaidTag: {
+    backgroundColor: "#DCFCE7",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  ticketPaidTagText: {
     fontSize: 10,
     fontWeight: "bold",
+    color: "#16A34A",
   },
-
-  rowContainer: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    padding: 5,
-    borderBottomWidth: 1,
-    borderBottomColor: "#ccc",
+  ticketPendingTag: {
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
-
-  leftColumn: {
-    flex: 1,
-    paddingRight: 10,
-  },
-
-  rightColumn: {
-    flex: 1.5,
-  },
-
-  titleText: {
+  ticketPendingTagText: {
+    fontSize: 10,
     fontWeight: "bold",
-    fontSize: 14,
-    color: "#000",
-    marginBottom: 2,
+    color: "#DC2626",
   },
-
-  dateText: {
-    fontSize: 13,
-    color: "#333",
+  ticketCardBody: {
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderColor: "#E2E8F0",
+    gap: 2,
   },
-
-  line: {
+  ticketLine: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 2,
+  },
+  ticketLineLabel: {
+    fontSize: 12,
+    color: "#64748B",
+  },
+  ticketLineVal: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  ticketTotalLabel: {
+    fontSize: 12,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+  ticketTotalVal: {
+    fontSize: 13,
+    fontWeight: "bold",
+    color: "#16A34A",
+  },
+  btnPagarTicket: {
+    flexDirection: "row",
     alignItems: "center",
-    minHeight: 20,
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 8,
+    marginTop: 8,
   },
-
-  label: {
-    fontSize: 13,
-    color: "#333",
-    flex: 1,
+  btnPagarTicketText: {
+    color: "#FFFFFF",
+    fontSize: 12,
     fontWeight: "bold",
-  },
-
-  value: {
-    fontSize: 13,
-    color: "#000",
-    textAlign: "right",
-    flex: 1,
   },
 });

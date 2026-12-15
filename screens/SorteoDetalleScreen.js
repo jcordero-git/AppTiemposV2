@@ -1,4 +1,4 @@
-// screens/SorteoDetalleScreen.js
+// screens/SorteoDetalleV2Screen.js
 
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import {
@@ -6,43 +6,86 @@ import {
   Text,
   Switch,
   FlatList,
-  TextInput,
   useWindowDimensions,
   StyleSheet,
-  Pressable,
+  ActivityIndicator,
 } from "react-native";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
+import { useTheme } from "../context/ThemeContext";
 import { formatHourStr } from "../utils/datetimeUtils";
-import { convertNumero, validateMonto, expandRestrictedRules } from "../utils/numeroUtils";
+import { convertNumero, expandRestrictedRules } from "../utils/numeroUtils";
 
-export default function SorteoDetalleScreen({ navigation, route }) {
-  const { sorteo, userData } = route.params;
+const DIAS_SEMANA = [
+  { iso: 1, label: "L" },
+  { iso: 2, label: "K" },
+  { iso: 3, label: "M" },
+  { iso: 4, label: "J" },
+  { iso: 5, label: "V" },
+  { iso: 6, label: "S" },
+  { iso: 7, label: "D" },
+];
+
+export default function SorteoDetalleScreen({
+  navigation,
+  route,
+  isEmbedded = false,
+}) {
+  const { sorteo, userData } = route?.params || {};
+  const { theme } = useTheme();
+
   const [reventar, setReventar] = useState(false);
   const [restricciones, setRestricciones] = useState([]);
   const [fechaConsulta, setFechaConsulta] = useState("");
   const [hora, setHora] = useState("");
-  const settingBackendURL = userData.settings.find(
+  const [loadingRules, setLoadingRules] = useState(false);
+
+  const activeDaysSet = React.useMemo(() => {
+    const raw = sorteo?.diasDisponibles;
+    if (!Array.isArray(raw)) {
+      return new Set([1, 2, 3, 4, 5, 6, 7]);
+    }
+    return new Set(raw.map((d) => Number(d)).filter((d) => d >= 1 && d <= 7));
+  }, [sorteo?.diasDisponibles]);
+
+  const isTodosDays =
+    activeDaysSet.size === 7 &&
+    [1, 2, 3, 4, 5, 6, 7].every((d) => activeDaysSet.has(d));
+  const isEntreSemanaDays =
+    activeDaysSet.size === 5 &&
+    [1, 2, 3, 4, 5].every((d) => activeDaysSet.has(d));
+  const isFinDeSemanaDays =
+    activeDaysSet.size === 2 && [6, 7].every((d) => activeDaysSet.has(d));
+
+  const settingBackendURL = userData?.settings?.find(
     (s) => s.backend_url !== undefined,
   );
   const backend_url = settingBackendURL ? settingBackendURL.backend_url : "";
 
   const { width } = useWindowDimensions();
   const isWeb = width > 710;
+  // Si está embebido en el panel derecho de SorteosV2Screen, usamos un umbral acorde al espacio disponible
+  const isWideDetail = isEmbedded ? width > 1080 : width > 710;
 
   useEffect(() => {
     if (!sorteo || !userData) return;
 
     setHora(formatHourStr(sorteo.limitTime));
-    if (typeof sorteo?.useReventado === "boolean")
+    if (typeof sorteo?.useReventado === "boolean") {
       setReventar(sorteo.useReventado);
+    } else {
+      setReventar(false);
+    }
+
     if (!userData?.id || !sorteo?.id) return;
 
+    setLoadingRules(true);
     const endpoint = `${backend_url}/api/v2/restrictedNumbers/status?drawCategoryId=${sorteo.id}&token=${userData.token}`;
     fetch(endpoint)
       .then((res) => res.json())
       .then((data) => {
         if (data && data.rules) {
           if (data.date) setFechaConsulta(data.date);
+          else setFechaConsulta("");
           const expandedRules = expandRestrictedRules(data.rules, "number");
           const groupedRules = expandedRules.reduce((acc, rule) => {
             const num = rule.number;
@@ -60,18 +103,31 @@ export default function SorteoDetalleScreen({ navigation, route }) {
               limit: rule.limit,
               percentage: rule.percentage,
             }))
-            .sort((a, b) => parseInt(a.restricted) - parseInt(b.restricted));
+            .sort((a, b) => parseInt(a.restricted, 10) - parseInt(b.restricted, 10));
           setRestricciones(processed);
         } else {
           setRestricciones([]);
+          setFechaConsulta("");
         }
       })
-      .catch((err) => console.error("Error al cargar restricciones:", err));
+      .catch((err) => {
+        console.error("Error al cargar restricciones:", err);
+        setRestricciones([]);
+      })
+      .finally(() => {
+        setLoadingRules(false);
+      });
   }, [sorteo, userData, backend_url]);
 
   useLayoutEffect(() => {
-    navigation.setOptions({ title: sorteo.name });
-  }, [navigation, sorteo]);
+    if (navigation?.setOptions && sorteo?.name && !isEmbedded) {
+      navigation.setOptions({
+        title: sorteo.name,
+        headerStyle: { backgroundColor: theme.primary },
+        headerTintColor: "#fff",
+      });
+    }
+  }, [navigation, sorteo, theme.primary, isEmbedded]);
 
   const ScopeIcon = ({ scope }) => {
     let iconName = "";
@@ -91,417 +147,768 @@ export default function SorteoDetalleScreen({ navigation, route }) {
         break;
     }
     if (!iconName) return null;
-    return <MaterialIcons name={iconName} size={20} color="#555" />;
+    return <MaterialIcons name={iconName} size={18} color="#475569" />;
   };
 
-  const renderRestriccion = ({ item }) => {
+  const renderRestriccion = ({ item, index }) => {
     const isFecha = item.restricted === "{DATE}";
-    const contenido = isFecha ? (
-      <View style={styles.rowCenter}>
-        <Ionicons name="calendar" size={20} style={{ marginRight: 8 }} />
-        <Text style={[styles.bold, { minWidth: 60 }]}>
-          [{convertNumero(parseInt(new Date().getDate()))}]
-        </Text>
-      </View>
-    ) : (
-      <Text style={[styles.bold, { minWidth: 60, textAlignVertical: "top" }]}>
-        [{item.restricted}]
-      </Text>
-    );
+    const displayNum = isFecha
+      ? convertNumero(parseInt(new Date().getDate(), 10))
+      : item.restricted;
 
     return (
-      <View style={styles.restriccionItem}>
-        <View style={styles.restriccionRow}>
-          <View style={[styles.restriccionCol, { flex: 1 }]}>{contenido}</View>
-          <View style={[styles.restriccionValores, { flex: 5, justifyContent: "space-between" }]}>
-            <View style={{ flex: 1, alignItems: "center" }}>
+      <View
+        style={[
+          styles.tableRow,
+          index % 2 === 1 && styles.tableRowAlt,
+        ]}
+      >
+        <View style={[styles.colNum, { flex: 1.1 }]}>
+          <View style={styles.numBadge}>
+            {isFecha && (
+              <Ionicons
+                name="calendar-outline"
+                size={13}
+                color="#0F172A"
+                style={{ marginRight: 4 }}
+              />
+            )}
+            <Text style={styles.numBadgeText}>[{displayNum}]</Text>
+          </View>
+        </View>
+
+        <View style={styles.rowValuesContainer}>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <View style={styles.scopeIconWrap}>
               <ScopeIcon scope={item.scope} />
             </View>
-            <Text style={[styles.cellText, { flex: 2, textAlign: "center" }]} numberOfLines={1}>{item.limitType || "--"}</Text>
-            <Text style={[styles.cellText, { flex: 2, textAlign: "right" }]} numberOfLines={1}>
-              {item.limit != null ? `₡${item.limit}` : "--"}
-            </Text>
-            <Text style={[styles.cellText, { flex: 1, textAlign: "right" }]} numberOfLines={1}>
-              {item.limitType === "percentage" ? `${item.percentage}%` : "--"}
-            </Text>
           </View>
+
+          <Text
+            style={[styles.cellText, { flex: 2, textAlign: "center" }]}
+            numberOfLines={1}
+          >
+            {item.limitType || "--"}
+          </Text>
+
+          <Text
+            style={[
+              styles.cellText,
+              styles.cellTextBold,
+              { flex: 2, textAlign: "right" },
+            ]}
+            numberOfLines={1}
+          >
+            {item.limit != null
+              ? `₡${Number(item.limit).toLocaleString()}`
+              : "--"}
+          </Text>
+
+          <Text
+            style={[
+              styles.cellText,
+              item.limitType === "percentage" && styles.percentText,
+              { flex: 1.2, textAlign: "right" },
+            ]}
+            numberOfLines={1}
+          >
+            {item.limitType === "percentage" ? `${item.percentage}%` : "--"}
+          </Text>
         </View>
       </View>
     );
   };
 
-  return (
-    <View style={styles.scrollContainer}>
-      <View style={[styles.mainContainer, isWeb && styles.webLayout]}>
-        <View
-          style={[
-            styles.panel,
-            isWeb && styles.webPanelLeft,
-            isWeb && { width: "40%" },
-          ]}
-        >
-          <TextInput
-            value={sorteo?.name}
-            editable={false}
-            style={styles.titleInput}
-          />
-          <View style={styles.rowWithMarginTop}>
-            <TextInput editable={false} style={styles.horaInput} value={hora} />
-            <TextInput
-              value={sorteo?.prizeTimes?.toString() || "0"}
-              editable={false}
-              style={styles.vecesInput}
-            />
-            <Text style={styles.label}>veces</Text>
-            <View style={styles.circleWhite} />
+  const renderInfoPanel = () => (
+    <View
+      style={[
+        styles.infoColumn,
+        isWideDetail && styles.infoColumnWide,
+      ]}
+    >
+      {/* Card Datos del Sorteo */}
+      <View style={styles.card}>
+        <View style={styles.sorteoHeaderRow}>
+          <View style={[styles.sorteoIconCircle, { backgroundColor: `${theme.primary}15` }]}>
+            <MaterialIcons name="confirmation-number" size={20} color={theme.primary} />
           </View>
-          <View style={styles.rowWithMarginTop}>
-            <Text style={styles.labelWide}>Usa Reventado</Text>
-            <Switch
-              value={reventar}
-              disabled={true}
-              style={{ marginRight: 8 }}
-            />
-            {reventar && (
-              <>
-                <TextInput
-                  value="0"
-                  editable={false}
-                  style={styles.vecesInput}
-                />
-                <Text style={styles.label}>veces</Text>
-                <View style={styles.circleGray} />
-              </>
-            )}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sorteoNameTitle} numberOfLines={1}>
+              {sorteo?.name || "Sorteo"}
+            </Text>
+            <Text style={styles.sorteoSubLabel}>Configuración y pagos</Text>
           </View>
-          {reventar && (
-            <>
-              <View style={styles.rowReventado}>
-                <TextInput
-                  value={sorteo?.revPrizeTimes?.toString() || "0"}
-                  editable={false}
-                  style={styles.vecesInput}
-                />
-                <Text style={styles.label}>veces</Text>
-                <View style={styles.circleRed} />
-              </View>
-            </>
-          )}
-          {/* Línea divisoria */}
-          <View style={styles.restriccionesHeader}>
-            <View style={styles.line} />
-            <Text style={styles.restriccionesTitle}>Comisiones</Text>
-            <View style={styles.line} />
+        </View>
+
+        {/* Fila Hora y Pago Normal */}
+        <View style={styles.fieldRow}>
+          <View style={[styles.readOnlyInput, { flex: 1, marginRight: 8 }]}>
+            <MaterialIcons
+              name="schedule"
+              size={16}
+              color="#64748B"
+              style={{ marginRight: 6 }}
+            />
+            <Text style={styles.readOnlyInputText} numberOfLines={1}>
+              {hora}
+            </Text>
           </View>
 
-          {/* Sección Comisiones */}
-          <View style={styles.comisionesContainer}>
-            <Text style={styles.comisionesTitulo}>Comisiones</Text>
-            <Text style={styles.comisionItem}>
-              Comisión por venta sencilla:{" "}
-              <Text style={styles.comisionValor}>
-                {sorteo?.sellerPercent ?? 0}%
-              </Text>
+          <View style={[styles.readOnlyInput, styles.vecesBox]}>
+            <Text
+              style={[styles.readOnlyInputText, styles.vecesInputText]}
+              numberOfLines={1}
+            >
+              {sorteo?.prizeTimes?.toString() || "0"}
             </Text>
-            <Text style={styles.comisionItem}>
-              Comisión por venta reventados:{" "}
-              <Text style={styles.comisionValor}>
-                {sorteo?.revSellerPercent ?? 0}%
+          </View>
+          <Text style={styles.unitLabel}>veces</Text>
+          <View style={styles.circleWhite} />
+        </View>
+
+        {/* Fila Usa Reventado */}
+        <View style={[styles.fieldRow, { marginTop: 10 }]}>
+          <Text style={styles.switchLabel}>Usa Reventado</Text>
+          <Switch
+            value={reventar}
+            disabled={true}
+            trackColor={{ false: "#CBD5E1", true: theme.primary }}
+            thumbColor="#FFFFFF"
+            style={{ marginRight: reventar ? 10 : 0 }}
+          />
+          {reventar && (
+            <>
+              <View style={[styles.readOnlyInput, styles.vecesBox]}>
+                <Text
+                  style={[styles.readOnlyInputText, styles.vecesInputText]}
+                  numberOfLines={1}
+                >
+                  0
+                </Text>
+              </View>
+              <Text style={styles.unitLabel}>veces</Text>
+              <View style={styles.circleGray} />
+            </>
+          )}
+        </View>
+
+        {/* Fila Pago Reventado (Bolita Roja) */}
+        {reventar && (
+          <View style={[styles.fieldRow, styles.fieldRowEnd, { marginTop: 10 }]}>
+            <View style={[styles.readOnlyInput, styles.vecesBox]}>
+              <Text
+                style={[styles.readOnlyInputText, styles.vecesInputText]}
+                numberOfLines={1}
+              >
+                {sorteo?.revPrizeTimes?.toString() || "0"}
               </Text>
+            </View>
+            <Text style={styles.unitLabel}>veces</Text>
+            <View style={styles.circleRed} />
+          </View>
+        )}
+
+        {/* Días que juega (Solo lectura) */}
+        <View style={styles.diasSection} pointerEvents="none">
+          <Text style={styles.diasLabel}>Días que juega</Text>
+
+          <View style={styles.diasPresetsRow}>
+            {[
+              { key: "todos", label: "Todos", active: isTodosDays },
+              {
+                key: "entre_semana",
+                label: "Entre semana",
+                active: isEntreSemanaDays,
+              },
+              {
+                key: "fin_de_semana",
+                label: "Fin de semana",
+                active: isFinDeSemanaDays,
+              },
+            ].map((preset) => (
+              <View
+                key={preset.key}
+                style={[
+                  styles.diasPresetPill,
+                  preset.active && {
+                    backgroundColor: `${theme.primary}18`,
+                    borderColor: theme.primary,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.diasPresetText,
+                    preset.active && {
+                      color: theme.primary,
+                      fontWeight: "600",
+                    },
+                  ]}
+                >
+                  {preset.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.diasBoxesRow}>
+            {DIAS_SEMANA.map((day) => {
+              const isDayActive = activeDaysSet.has(day.iso);
+              return (
+                <View
+                  key={day.iso}
+                  style={[
+                    styles.diaBox,
+                    isDayActive && {
+                      backgroundColor: theme.primary,
+                      borderColor: theme.primary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.diaBoxLetter,
+                      isDayActive && styles.diaBoxLetterActive,
+                    ]}
+                  >
+                    {day.label}
+                  </Text>
+                  {isDayActive && (
+                    <MaterialIcons
+                      name="check"
+                      size={12}
+                      color="#FFFFFF"
+                      style={styles.diaBoxCheck}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
+      {/* Card Comisiones */}
+      <View style={styles.card}>
+        <View style={styles.sectionHeaderRow}>
+          <MaterialIcons name="percent" size={16} color={theme.primary} />
+          <Text style={styles.sectionHeaderTitle}>COMISIONES</Text>
+        </View>
+
+        <View style={styles.comisionRow}>
+          <Text style={styles.comisionLabel}>Comisión por venta sencilla</Text>
+          <View style={styles.comisionBadge}>
+            <Text style={styles.comisionValue}>
+              {sorteo?.sellerPercent ?? 0}%
             </Text>
           </View>
         </View>
 
-        <View style={styles.listContainer}>
-          <View style={styles.restriccionesHeader}>
-            <View style={styles.line} />
-            <Text style={styles.restriccionesTitle}>
-              Reglas de restringidos
+        <View style={[styles.comisionRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+          <Text style={styles.comisionLabel}>
+            Comisión por venta reventados
+          </Text>
+          <View style={[styles.comisionBadge, styles.comisionBadgeRev]}>
+            <Text style={[styles.comisionValue, styles.comisionValueRev]}>
+              {sorteo?.revSellerPercent ?? 0}%
             </Text>
-
-            {fechaConsulta ? (
-              <Text style={styles.restriccionesTitle}>
-                {fechaConsulta}
-              </Text>
-            ) : null}
-
-            <View style={styles.line} />
           </View>
+        </View>
+      </View>
+    </View>
+  );
 
+  const renderRestrictionsPanel = () => (
+    <View style={styles.restrictionsColumn}>
+      <View style={styles.tableMetaBar}>
+        <View style={styles.tableMetaLeft}>
+          <Text style={styles.tableMetaTitle}>REGLAS DE RESTRINGIDOS</Text>
+          <View style={[styles.countBadge, { backgroundColor: theme.primary }]}>
+            <Text style={styles.countBadgeText}>{restricciones.length}</Text>
+          </View>
+        </View>
+
+        {fechaConsulta ? (
+          <View style={styles.datePill}>
+            <MaterialIcons name="event" size={13} color="#475569" />
+            <Text style={styles.datePillText}>{fechaConsulta}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.tableCard}>
+        <View style={[styles.headerRow, { backgroundColor: theme.primary }]}>
+          <Text style={[styles.headerText, { flex: 1.1 }]}>#</Text>
+          <View style={styles.headerRowValues}>
+            <Text style={[styles.headerText, { flex: 1, textAlign: "center" }]}>
+              ALCANCE
+            </Text>
+            <Text style={[styles.headerText, { flex: 2, textAlign: "center" }]}>
+              TIPO
+            </Text>
+            <Text style={[styles.headerText, { flex: 2, textAlign: "right" }]}>
+              LÍMITE
+            </Text>
+            <Text
+              style={[styles.headerText, { flex: 1.2, textAlign: "right" }]}
+            >
+              %
+            </Text>
+          </View>
+        </View>
+
+        {loadingRules ? (
+          <View style={styles.emptyTableContainer}>
+            <ActivityIndicator size="small" color={theme.primary} />
+            <Text style={styles.emptyTableText}>
+              Cargando reglas de restringidos...
+            </Text>
+          </View>
+        ) : (
           <FlatList
             data={restricciones}
             keyExtractor={(_, idx) => idx.toString()}
             renderItem={renderRestriccion}
-            style={styles.tableContainer}
             nestedScrollEnabled={true}
-            ListHeaderComponent={() => (
-              <View style={styles.headerRow}>
-                <Text style={[styles.headerText, { flex: 1 }]}>#</Text>
-                <View style={[styles.headerRowValues, { flex: 5, flexDirection: "row" }]}>
-                  <Text style={[styles.headerText, { flex: 1, textAlign: "center" }]}>Alcance</Text>
-                  <Text style={[styles.headerText, { flex: 2, textAlign: "center" }]}>Tipo</Text>
-                  <Text style={[styles.headerText, { flex: 2, textAlign: "right" }]}>Límite</Text>
-                  <Text style={[styles.headerText, { flex: 1, textAlign: "right" }]}>%</Text>
-                </View>
+            contentContainerStyle={
+              restricciones.length === 0 ? { flexGrow: 1 } : { paddingBottom: 8 }
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyTableContainer}>
+                <MaterialIcons name="check-circle-outline" size={36} color="#CBD5E1" />
+                <Text style={styles.emptyTableTitle}>Sin restricciones</Text>
+                <Text style={styles.emptyTableText}>
+                  No hay reglas de números restringidos configuradas para este sorteo.
+                </Text>
               </View>
-            )}
+            }
           />
-        </View>
+        )}
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={[styles.container, isEmbedded && styles.containerEmbedded]}>
+      <View
+        style={[
+          styles.mainWrapper,
+          isWideDetail && styles.mainWrapperWide,
+          isEmbedded && { padding: 0 },
+        ]}
+      >
+        {renderInfoPanel()}
+        {renderRestrictionsPanel()}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: {
+  container: {
     flex: 1,
-    backgroundColor: "#fff",
-    paddingRight: 16,
-    paddingLeft: 6,
-    paddingBottom: 16,
-    justifyContent: "flex-start",
+    backgroundColor: "#F1F5F9",
   },
-  mainContainer: {
+  containerEmbedded: {
+    backgroundColor: "transparent",
+  },
+  mainWrapper: {
+    flex: 1,
     flexDirection: "column",
-    padding: 20,
-    flex: 1,
+    padding: 12,
+    gap: 12,
+    minHeight: 0,
   },
-  webLayout: {
+  mainWrapperWide: {
     flexDirection: "row",
+    alignItems: "stretch",
+    gap: 14,
   },
-  panel: {
-    marginBottom: 10,
+  infoColumn: {
+    gap: 10,
   },
-  listContainer: {
-    flex: 1,
-    width: "100%",
-  },
-  webPanelLeft: {
-    marginRight: 20,
+  infoColumnWide: {
+    width: 340,
     minWidth: 320,
+    flexShrink: 0,
   },
-  titleInput: {
-    fontSize: 18,
-    borderBottomWidth: 1,
-    color: "#444",
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  rowWithMarginTop: {
+  sorteoHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 20,
-  },
-  horaInput: {
-    flex: 1,
-    fontSize: 16,
+    marginBottom: 12,
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    color: "#444",
-    marginRight: 8,
+    borderBottomColor: "#F1F5F9",
+    gap: 10,
   },
-  vecesInput: {
-    width: 50,
-    textAlign: "right",
+  sorteoIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sorteoNameTitle: {
     fontSize: 16,
-    borderBottomWidth: 1,
-    marginRight: 8,
+    fontWeight: "800",
+    color: "#0F172A",
   },
-  label: {
-    marginRight: 8,
-    color: "#000",
+  sorteoSubLabel: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 1,
   },
-  labelWide: {
-    flex: 1,
-    fontSize: 16,
-    color: "#999",
-  },
-  circleWhite: {
-    width: 30,
-    height: 30,
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 15,
-  },
-  circleGray: {
-    width: 30,
-    height: 30,
-    backgroundColor: "gray",
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 15,
-  },
-  circleRed: {
-    width: 30,
-    height: 30,
-    backgroundColor: "red",
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 15,
-  },
-  rowReventado: {
+  fieldRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 20,
+  },
+  fieldRowEnd: {
     justifyContent: "flex-end",
   },
-  restriccionesHeader: {
+  readOnlyInput: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 15,
-  },
-  line: {
-    flex: 1,
-    height: 1,
-    backgroundColor: "#999",
-  },
-  restriccionesTitle: {
-    marginHorizontal: 14,
-    color: "#999",
-  },
-  restriccionesAddButton: {
-    marginLeft: 10,
-    padding: 4,
+    backgroundColor: "#F8FAFC",
     borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 4,
-    opacity: 0.4,
-  },
-  switchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 20,
-  },
-  // restriccionItem: {
-  //   padding: 10,
-  //   borderBottomWidth: 1,
-  //   borderColor: "#eee",
-  //   flexDirection: "row",
-  //   justifyContent: "space-between",
-  //   alignItems: "center",
-  // },
-  rowCenter: {
-    flexDirection: "row",
-    alignItems: "center",
-    maxWidth: "70%",
-  },
-  // restriccionAmount: {
-  //   marginRight: 10,
-  //   color: "#666",
-  // },
-  // restriccionPercent: {
-  //   fontWeight: "600",
-  //   color: "#666",
-  // },
-  bold: {
-    fontWeight: "bold",
-  },
-  divider: {
-    borderTopWidth: 1,
-    borderTopColor: "#ccc",
-    marginVertical: 10,
-  },
-
-  comisionesContainer: {
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
     paddingHorizontal: 10,
+    height: 40,
+    minHeight: 40,
   },
-
-  comisionesTitulo: {
-    fontWeight: "bold",
-    fontSize: 16,
-    marginBottom: 6,
+  readOnlyInputText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#0F172A",
   },
-
-  comisionItem: {
-    fontSize: 14,
-    marginBottom: 4,
+  vecesBox: {
+    minWidth: 58,
+    paddingHorizontal: 10,
+    marginRight: 8,
+    justifyContent: "center",
+    alignItems: "center",
   },
-
-  comisionValor: {
-    fontWeight: "bold",
-    color: "#333",
-  },
-  restriccionItem: {
-    width: "100%",
-    padding: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
-  },
-
-  restriccionRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start", // permite que el contenido crezca verticalmente
-    flexWrap: "nowrap",
-    gap: 12,
-  },
-
-  restriccionCol: {
-    //flex: 1, // que ocupe todo el espacio disponible
-    //flexShrink: 1,
-    //flexWrap: "wrap",
-    maxWidth: "70%",
-    minWidth: 0,
-    flex: 1,
-  },
-
-  restriccionValores: {
-    flexDirection: "row",
-    minWidth: 40,
-    alignItems: "flex-end",
-  },
-
-  restriccionAmount: {
-    fontSize: 14,
-    color: "#333",
-    marginEnd: 10,
-  },
-
-  restriccionPercent: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: "#c00",
-  },
-
-  fechaConsultaText: {
-    fontSize: 12,
-    color: "#666",
+  vecesInputText: {
     textAlign: "center",
-    marginBottom: 10,
-    fontStyle: "italic",
+    fontWeight: "800",
   },
-
-  // Taget: header
+  unitLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#475569",
+    marginRight: 8,
+  },
+  switchLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  circleWhite: {
+    width: 26,
+    height: 26,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 2,
+    borderColor: "#94A3B8",
+    borderRadius: 13,
+  },
+  circleGray: {
+    width: 26,
+    height: 26,
+    backgroundColor: "#94A3B8",
+    borderWidth: 2,
+    borderColor: "#CBD5E1",
+    borderRadius: 13,
+  },
+  circleRed: {
+    width: 26,
+    height: 26,
+    backgroundColor: "#DC2626",
+    borderWidth: 2,
+    borderColor: "#FCA5A5",
+    borderRadius: 13,
+  },
+  diasSection: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  diasLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#475569",
+    marginBottom: 8,
+  },
+  diasPresetsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 8,
+  },
+  diasPresetPill: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  diasPresetText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: "#1E293B",
+  },
+  diasBoxesRow: {
+    flexDirection: "row",
+    gap: 5,
+  },
+  diaBox: {
+    flex: 1,
+    height: 44,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  diaBoxLetter: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#1E293B",
+    lineHeight: 16,
+  },
+  diaBoxLetterActive: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+  },
+  diaBoxCheck: {
+    marginTop: 1,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  sectionHeaderTitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.5,
+  },
+  comisionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  comisionLabel: {
+    fontSize: 13,
+    color: "#334155",
+    fontWeight: "500",
+    flex: 1,
+    paddingRight: 8,
+  },
+  comisionBadge: {
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    minWidth: 54,
+    alignItems: "center",
+  },
+  comisionBadgeRev: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+  },
+  comisionValue: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  comisionValueRev: {
+    color: "#DC2626",
+  },
+  restrictionsColumn: {
+    flex: 1,
+    minHeight: 0,
+  },
+  tableMetaBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: 24,
+    minHeight: 24,
+    marginBottom: 6,
+    paddingHorizontal: 2,
+  },
+  tableMetaLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  tableMetaTitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#64748B",
+    letterSpacing: 0.5,
+  },
+  countBadge: {
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    minWidth: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  datePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#E2E8F0",
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    height: 20,
+  },
+  datePillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  tableCard: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+  },
   headerRow: {
     flexDirection: "row",
-    backgroundColor: "rgba(76, 175, 80, 0.80)",
+    alignItems: "center",
     paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    paddingHorizontal: 12,
   },
-
   headerRowValues: {
+    flex: 5,
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
   },
-
   headerText: {
-    fontWeight: "bold",
-    fontSize: 14,
-    color: "#333",
+    fontWeight: "800",
+    fontSize: 11,
+    color: "#FFFFFF",
+    letterSpacing: 0.4,
   },
-
-  cellText: {
-    fontSize: 14,
-    color: "#333",
+  tableRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    backgroundColor: "#FFFFFF",
   },
-
-  tableContainer: {
+  tableRowAlt: {
+    backgroundColor: "#F8FAFC",
+  },
+  colNum: {
+    justifyContent: "center",
+    alignItems: "flex-start",
+  },
+  numBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F1F5F9",
     borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    overflow: "hidden",
-    width: "100%",
+    borderColor: "#E2E8F0",
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  numBadgeText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  rowValuesContainer: {
+    flex: 5,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  scopeIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cellText: {
+    fontSize: 13,
+    color: "#334155",
+    fontWeight: "500",
+  },
+  cellTextBold: {
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  percentText: {
+    fontWeight: "800",
+    color: "#DC2626",
+  },
+  emptyTableContainer: {
     flex: 1,
+    minHeight: 160,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    gap: 6,
+  },
+  emptyTableTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#64748B",
+    marginTop: 4,
+  },
+  emptyTableText: {
+    fontSize: 12,
+    color: "#94A3B8",
+    textAlign: "center",
   },
 });

@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+/* global setTimeout */
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -8,12 +9,14 @@ import {
   TextInput,
   useWindowDimensions,
   Platform,
+  StatusBar,
   ScrollView,
+  FlatList,
   ActivityIndicator,
   TouchableWithoutFeedback,
   Keyboard,
 } from "react-native";
-import { Divider, Provider, Portal, Dialog, Button } from "react-native-paper";
+import { Provider, Portal, Dialog, Button } from "react-native-paper";
 import { useFocusEffect } from "@react-navigation/native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useSnackbar } from "../context/SnackbarContext";
@@ -21,7 +24,12 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import DatePickerWeb from "../components/DatePickerWeb";
 import mSorteo from "../models/mSorteoSingleton.js";
 import SorteoSelectorModal from "../components/SorteoSelectorModal";
+import PrintTicketModal from "../components/PrintTicketModal";
 import { formatDate, formatHour_custom } from "../utils/datetimeUtils";
+import {
+  isAvailableOn,
+  resetSorteoSingleton,
+} from "../utils/drawCategoryAvailability";
 import Constants from "expo-constants";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -39,12 +47,11 @@ export default function PremiosScreen({ navigation }) {
   const iframeRef = useRef(null);
   const [iframeHeight, setIframeHeight] = useState(100);
 
-  const [webviewHeight, setWebviewHeight] = useState(100); // altura inicial mínima
+  const [webviewHeight, setWebviewHeight] = useState(100);
   const [generateImage, setGenerateImage] = useState(false);
-
   const [loaded, setLoaded] = useState(false);
 
-  const [html, setHtml] = React.useState(null);
+  const [html, setHtml] = useState(null);
   const [dialogPrintVisible, setDialogPrintVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const { width, height } = useWindowDimensions();
@@ -54,8 +61,7 @@ export default function PremiosScreen({ navigation }) {
 
   const { userData, logout, ticketProfile } = useAuth();
   const { theme } = useTheme();
-  const token = userData.token;
-  const settingBackendURL = userData.settings.find(
+  const settingBackendURL = userData?.settings?.find(
     (s) => s.backend_url !== undefined,
   );
   const backend_url = settingBackendURL ? settingBackendURL.backend_url : "";
@@ -76,45 +82,65 @@ export default function PremiosScreen({ navigation }) {
   const currentColor = colors[colorIndex];
   const toggleColor = () => setColorIndex((prev) => (prev + 1) % colors.length);
 
-  const tiemposFiltrados =
-    numero.trim().length === 2
-      ? tiemposAnteriores
-          .filter((item) =>
-            item.numbers?.some((n) => n.numero === numero.trim()),
-          )
-          .map((item) => {
-            const numeroCoincidente = item.numbers.find(
-              (n) => n.numero === numero.trim(),
-            );
-            const monto = numeroCoincidente?.monto || 0;
-            const prizeTimes = mSorteo?.userValues.prizeTimes || 0;
-            const premio = monto * prizeTimes;
-            const isReventado = currentColor === "red";
-            const montoReventado = isReventado
-              ? numeroCoincidente?.montoReventado || 0
-              : 0;
-            const revPrizeTimes = isReventado
-              ? mSorteo?.userValues.revPrizeTimes || 0
-              : 0;
-            const revPremio = montoReventado * revPrizeTimes;
+  const tiemposFiltrados = useMemo(() => {
+    if (numero.trim().length !== 2) return [];
+    return tiemposAnteriores
+      .filter((item) => item.numbers?.some((n) => n.numero === numero.trim()))
+      .map((item) => {
+        const numeroCoincidente = item.numbers.find(
+          (n) => n.numero === numero.trim(),
+        );
+        const monto = Number(numeroCoincidente?.monto || 0);
+        const prizeTimes = Number(mSorteo?.userValues?.prizeTimes || 0);
+        const premio = monto * prizeTimes;
+        const isReventado = currentColor === "red";
+        const montoReventado = isReventado
+          ? Number(numeroCoincidente?.montoReventado || 0)
+          : 0;
+        const revPrizeTimes = isReventado
+          ? Number(mSorteo?.userValues?.revPrizeTimes || 0)
+          : 0;
+        const revPremio = montoReventado * revPrizeTimes;
 
-            return {
-              ...item,
-              monto,
-              prizeTimes,
-              premio,
-              montoReventado,
-              revPrizeTimes,
-              revPremio,
-            };
-          })
-      : [];
+        return {
+          ...item,
+          monto,
+          prizeTimes,
+          premio,
+          montoReventado,
+          revPrizeTimes,
+          revPremio,
+        };
+      });
+  }, [numero, tiemposAnteriores, currentColor, sorteoId]);
 
-  const total = tiemposFiltrados?.reduce((sum, item) => {
-    const premio = parseFloat(item.premio) || 0;
-    const revPremio = parseFloat(item.revPremio) || 0;
-    return sum + (currentColor === "red" ? premio + revPremio : premio);
-  }, 0);
+  const {
+    totalPremioNormal,
+    totalPremioRev,
+    total,
+    totalApostado,
+  } = useMemo(() => {
+    let normalPrizeSum = 0;
+    let revPrizeSum = 0;
+    let betSum = 0;
+
+    tiemposFiltrados.forEach((item) => {
+      const pNormal = parseFloat(item.premio) || 0;
+      const pRev = currentColor === "red" ? parseFloat(item.revPremio) || 0 : 0;
+      normalPrizeSum += pNormal;
+      revPrizeSum += pRev;
+      betSum +=
+        (Number(item.monto) || 0) +
+        (currentColor === "red" ? Number(item.montoReventado) || 0 : 0);
+    });
+
+    return {
+      totalPremioNormal: normalPrizeSum,
+      totalPremioRev: revPrizeSum,
+      total: normalPrizeSum + revPrizeSum,
+      totalApostado: betSum,
+    };
+  }, [tiemposFiltrados, currentColor]);
 
   React.useLayoutEffect(() => {
     navigation.setOptions({
@@ -122,7 +148,6 @@ export default function PremiosScreen({ navigation }) {
       headerStyle: { backgroundColor: theme.primary },
       headerTintColor: "#fff",
       headerRight: () => (
-        // <TouchableOpacity onPress={handlePrintBt} style={{ marginRight: 16 }}>
         <TouchableOpacity onPress={handlePrint} style={{ marginRight: 16 }}>
           <MaterialIcons name="print" size={24} color="#fff" />
         </TouchableOpacity>
@@ -140,7 +165,9 @@ export default function PremiosScreen({ navigation }) {
         event.data.type === "htmlHeight"
       ) {
         const newHeight = parseInt(event.data.height, 10);
-        setIframeHeight((prev) => (newHeight > prev ? newHeight : prev));
+        if (newHeight > 0) {
+          setIframeHeight((prev) => (newHeight > prev ? newHeight : prev));
+        }
       }
     };
 
@@ -165,7 +192,7 @@ export default function PremiosScreen({ navigation }) {
     setHtml(htmlGenerado);
     setLoaded(false);
     setDialogPrintVisible(true);
-    Keyboard.dismiss(); // Oculta el teclado
+    Keyboard.dismiss();
   };
 
   const isWebMobile = () => {
@@ -177,7 +204,7 @@ export default function PremiosScreen({ navigation }) {
 
   const handlePrintBt = async () => {
     try {
-      if (Platform.OS === "android") {
+      if (Platform.OS === "android" || Platform.OS === "ios") {
         const mac = ticketProfile.lastPrinterMacAddress;
         try {
           await PrinterUtils.connectToDevice(mac);
@@ -207,7 +234,7 @@ export default function PremiosScreen({ navigation }) {
         }
 
         if (!isWebMobile()) {
-          window.setTimeout(() => {
+          setTimeout(() => {
             setDialogPrintVisible(false);
           }, 100);
         }
@@ -243,27 +270,6 @@ export default function PremiosScreen({ navigation }) {
 
         window.document.body.appendChild(container);
         await new Promise((r) => window.setTimeout(r, 100));
-
-        // const svg = container.querySelector("#barcode");
-        // if (svg) {
-        //   JsBarcode(
-        //     svg,
-        //     tiempoSeleccionado !== null
-        //       ? tiempoSeleccionado.id
-        //       : tiempoAImprimirRef.current.id,
-        //     {
-        //       format: "CODE128",
-        //       lineColor: "#000",
-        //       width: 3,
-        //       height: 30,
-        //       displayValue: false,
-        //       fontSize: 14,
-        //       margin: 0,
-        //     },
-        //   );
-        // }
-
-        // Esperar un poco más para asegurar render
         await new Promise((r) => window.setTimeout(r, 100));
 
         const canvas = await html2canvas(container, {
@@ -271,12 +277,6 @@ export default function PremiosScreen({ navigation }) {
           useCORS: true,
           backgroundColor: "#ffffff",
         });
-
-        // const imgDataUrl = canvas.toDataURL("image/png");
-        // const link = window.document.createElement("a");
-        // link.href = imgDataUrl;
-        // link.download = `ticket_${Date.now()}.png`;
-        // link.click();
 
         const blob = await new Promise((resolve) =>
           canvas.toBlob((b) => resolve(b), "image/png"),
@@ -291,9 +291,7 @@ export default function PremiosScreen({ navigation }) {
               "✅ Imagen copiada. Ahora podés pegarla en WhatsApp Web (Ctrl+V).",
               1,
             );
-            // if (Platform.OS === "web") {
             window.location.href = "whatsapp://";
-            // }
             setDialogPrintVisible(false);
           } catch (error) {
             console.error("❌ Error copiando al portapapeles:", error);
@@ -306,28 +304,7 @@ export default function PremiosScreen({ navigation }) {
 
         window.document.body.removeChild(container);
       } else {
-        // try {
-        //   const uri = await captureRef(ticketRef.current, {
-        //     format: "png",
-        //     quality: 1,
-        //     result: "tmpfile", // o base64 si prefieres compartir directamente
-        //   });
-
-        //   const canShare = await Sharing.isAvailableAsync();
-
-        //   if (canShare) {
-        //     await Sharing.shareAsync(uri, {
-        //       mimeType: "image/png",
-        //       dialogTitle: "Compartir ticket",
-        //     });
-        //   } else {
-        //     const url = `whatsapp://send?text=${encodeURIComponent("Revisa el ticket generado.")}`;
-        //     Linking.openURL(url);
-        //   }
-        // } catch (e) {
-        //   console.error("Error compartiendo el ticket:", e);
-        // }
-        setGenerateImage(true); // activa WebView oculto para capturar
+        setGenerateImage(true);
       }
     };
 
@@ -336,9 +313,17 @@ export default function PremiosScreen({ navigation }) {
 
   const handleDateChange = (event, selectedDate) => {
     setShowPicker(false);
-    if (event.type === "dismissed") return; 
+    if (event?.type === "dismissed") return;
     if (selectedDate) {
       setFecha(selectedDate);
+      mFechaSeleccionada.setFecha(selectedDate);
+      if (mSorteo.id !== 0 && !isAvailableOn(mSorteo, selectedDate)) {
+        resetSorteoSingleton(mSorteo);
+        setSorteoId(null);
+        setSorteoNombre("");
+        setTiemposAnteriores([]);
+        return;
+      }
       fetchTiemposAnteriores(mSorteo.id, formatDate(selectedDate, "yyyy-MM-dd"));
     }
   };
@@ -350,7 +335,8 @@ export default function PremiosScreen({ navigation }) {
         return;
       }
       setLoading(true);
-      const apkVersion = Constants.manifest?.version || Constants.expoConfig?.version;
+      const apkVersion =
+        Constants.manifest?.version || Constants.expoConfig?.version;
       const response = await fetch(
         `${backend_url}/api/ticket/${drawCategoryId}/${drawDate}/${userData.id}?token=${userData.token}`,
         {
@@ -368,7 +354,6 @@ export default function PremiosScreen({ navigation }) {
         return;
       }
       if (response.status !== 200) {
-        // showSnackbar("⚠️ Error al obtener premios del sorteo");
         setTiemposAnteriores([]);
         return;
       }
@@ -386,28 +371,20 @@ export default function PremiosScreen({ navigation }) {
     }
   };
 
-  const cargaSorteoSeleccionado = async () => {
-    Object.assign(mSorteo, mSorteo);
-    setSorteoNombre(mSorteo.name);
-    setSorteoId(mSorteo.id);
-    setNumero("");
-  };
-
-  const skipNextEffect = useRef(false);
   useFocusEffect(
     useCallback(() => {
       const load = async () => {
-        // 1. Snapshot inmediato de la realidad (Singleton)
         const fechaActual = mFechaSeleccionada.getFecha();
+        if (mSorteo.id !== 0 && !isAvailableOn(mSorteo, fechaActual)) {
+          resetSorteoSingleton(mSorteo);
+        }
         const currentDrawId = mSorteo.id;
-        
-        // 2. Sincronizar UI
+
         setFecha(fechaActual);
         setSorteoId(currentDrawId);
         setSorteoNombre(mSorteo.name);
         setNumero("");
 
-        // 3. Ejecutar fetch solo si hay datos válidos
         if (fechaActual && currentDrawId && currentDrawId !== 0) {
           await fetchTiemposAnteriores(
             currentDrawId,
@@ -419,197 +396,426 @@ export default function PremiosScreen({ navigation }) {
       };
 
       load();
-      
-    }, [userData?.id]), 
+    }, [userData?.id]),
   );
 
-  // Hook para cambios de fecha (incluyendo Web)
   useEffect(() => {
-    if (fecha && mSorteo.id && mSorteo.id !== 0) {
+    if (!fecha) return;
+    if (mSorteo.id !== 0 && !isAvailableOn(mSorteo, fecha)) {
+      resetSorteoSingleton(mSorteo);
+      setSorteoId(null);
+      setSorteoNombre("");
+      setTiemposAnteriores([]);
+      return;
+    }
+    if (mSorteo.id && mSorteo.id !== 0) {
       fetchTiemposAnteriores(mSorteo.id, formatDate(fecha, "yyyy-MM-dd"));
     }
   }, [fecha]);
 
-  // useFocusEffect(
-  //   useCallback(() => {
-  //     const fechaActual = mFechaSeleccionada.getFecha();
-  //     setFecha(fechaActual);
-  //   }, []),
-  // );
+  const headerTextColor = useMemo(
+    () => (theme?.isDarkSecondary ? "#ffffff" : "#334155"),
+    [theme?.isDarkSecondary],
+  );
 
-  // useFocusEffect(
-  //   useCallback(() => {
-  //     (async () => {
-  //       if (mSorteo.id !== 0) {
-  //         await cargaSorteoSeleccionado();
+  const renderPrizeItem = ({ item }) => {
+    const hasRevPrize = currentColor === "red" && item.montoReventado > 0;
+    const totalTicketPrize = (Number(item.premio) || 0) + (Number(item.revPremio) || 0);
 
-  //         mFechaSeleccionada.setFecha(fecha);
-  //         const isAllowed = await fetchTiemposAnteriores(
-  //           sorteoId,
-  //           formatDate(fecha, "yyyy-MM-dd"),
-  //         );
-  //       }
-  //     })();
-  //   }, [fecha, sorteoId]), // <--- agregá las dependencias acá
-  // );
+    return (
+      <View style={styles.prizeCard}>
+        {/* Fila Superior: Icono + Ticket # / Cliente / Hora + Premio Total */}
+        <View style={styles.prizeCardTopRow}>
+          <View style={styles.prizeIconBadge}>
+            <MaterialIcons
+              name="emoji-events"
+              size={20}
+              color={theme.primary || "#16A34A"}
+            />
+          </View>
 
-  // useEffect(() => {
-  //   console.log("mSorteo.id", mSorteo.id);
-  //   console.log("sorteoId", sorteoId);
+          <View style={styles.prizeInfoCol}>
+            <View style={styles.prizeTitleRow}>
+              <Text style={styles.prizeTicketCode}>
+                Código #{item.id || ""}
+              </Text>
+              <View style={styles.prizeNumberPill}>
+                <Text style={styles.prizeNumberPillText}>#{numero.trim()}</Text>
+              </View>
+            </View>
+            <Text style={styles.prizeClientText} numberOfLines={1}>
+              {item.clientName || "Sin nombre"}
+            </Text>
+            <Text style={styles.prizeTimeText}>
+              {formatHour_custom(new Date(item.createdAt), "hh:mm:ss a")}
+            </Text>
+          </View>
 
-  //   if (!fecha || !sorteoId || !userData?.id) return;
-  //   async function execute() {
-  //     mFechaSeleccionada.setFecha(fecha);
-  //     const isAllowed = await fetchTiemposAnteriores(
-  //       sorteoId,
-  //       formatDate(fecha, "yyyy-MM-dd"),
-  //     );
-  //   }
-  //   execute();
-  // }, [sorteoId, fecha]);
+          <View style={styles.prizeAmountCol}>
+            <Text style={styles.prizeAmountLabel}>TOTAL A PAGAR</Text>
+            <Text style={styles.prizeAmountValue}>
+              ₡{totalTicketPrize.toLocaleString()}
+            </Text>
+          </View>
+        </View>
 
-  // 🔹 Un solo hook para toda la carga
-  // useFocusEffect(
-  //   useCallback(() => {
-  //     const load = async () => {
-  //       const fechaActual = mFechaSeleccionada.getFecha();
-  //       setFecha(fechaActual);
+        {/* Desglose Inferior (Normal / Reventado) */}
+        <View style={styles.prizeBreakdownStrip}>
+          <View style={styles.prizeBreakdownItem}>
+            <Text style={styles.prizeBreakdownLabel}>PREMIO NORMAL</Text>
+            <Text style={styles.prizeBreakdownFormula}>
+              ₡{Number(item.monto).toLocaleString()} × {item.prizeTimes} ={" "}
+              <Text style={styles.prizeBreakdownStrong}>
+                ₡{Number(item.premio).toLocaleString()}
+              </Text>
+            </Text>
+          </View>
 
-  //       if (mSorteo.id !== 0) {
-  //         await cargaSorteoSeleccionado();
-  //       }
-
-  //       if (fechaActual && mSorteo.id && userData?.id) {
-  //         mFechaSeleccionada.setFecha(fechaActual);
-  //         await fetchTiemposAnteriores(
-  //           mSorteo.id,
-  //           formatDate(fechaActual, "yyyy-MM-dd"),
-  //         );
-  //       }
-  //     };
-  //     load();
-  //   }, [userData?.id, sorteoId, fecha]),
-  // );
+          {hasRevPrize && (
+            <View
+              style={[
+                styles.prizeBreakdownItem,
+                styles.prizeBreakdownItemRight,
+              ]}
+            >
+              <Text style={[styles.prizeBreakdownLabel, { color: "#DC2626" }]}>
+                PREMIO REVENTADO
+              </Text>
+              <Text style={styles.prizeBreakdownFormula}>
+                ₡{Number(item.montoReventado).toLocaleString()} ×{" "}
+                {item.revPrizeTimes} ={" "}
+                <Text style={[styles.prizeBreakdownStrong, { color: "#DC2626" }]}>
+                  ₡{Number(item.revPremio).toLocaleString()}
+                </Text>
+              </Text>
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  };
 
   return (
     <Provider>
       <View style={{ flex: 1 }}>
         {loading && (
           <TouchableWithoutFeedback>
-            <View style={styles.overlay}>
-              <ActivityIndicator size="large" color="#fff" />
+            <View style={styles.loadingOverlay}>
+              <ActivityIndicator size="large" color={theme.primary} />
             </View>
           </TouchableWithoutFeedback>
         )}
+
         <View style={styles.container}>
-          <View
-            style={[styles.formAndListContainer, isWeb && styles.webLayout]}
-          >
+          <View style={[styles.formAndListContainer, isWeb && styles.webLayout]}>
+            {/* PANEL IZQUIERDO / SUPERIOR: Filtros y Resumen */}
             <View
-              style={[styles.formContainer, isWeb && styles.webFormContainer]}
+              style={[
+                styles.formContainer,
+                isWeb && [
+                  styles.webFormContainer,
+                  width < 960 && styles.webFormContainerCompact,
+                ],
+              ]}
             >
-              <View style={styles.formRow}>
-                <Pressable
-                  style={styles.inputSmallSorteo}
-                  onPress={() => setModalVisible(true)}
-                >
-                  <Text style={{ color: sorteoNombre ? "#000" : "#aaa" }}>
-                    {sorteoNombre || "Sorteo"}
-                  </Text>
-                </Pressable>
-                {Platform.OS === "web" ? (
-                  <DatePickerWeb value={fecha} onChange={setFecha} />
-                ) : (
-                  <>
-                    <Pressable
-                      onPress={() => setShowPicker(true)}
-                      style={styles.inputSmall}
-                    >
-                      <Text>{formattedDate || "Selecciona fecha"}</Text>
-                    </Pressable>
-                    {showPicker && (
-                      <DateTimePicker
-                        value={fecha}
-                        mode="date"
-                        display="calendar"
-                        onChange={handleDateChange}
-                      />
-                    )}
-                  </>
-                )}
-              </View>
-              <View style={styles.row}>
-                <TextInput
-                  ref={numeroRef}
-                  placeholder="Número"
-                  style={[styles.inputSmall, { marginRight: 8, minWidth: 70 }]}
-                  value={numero}
-                  onChangeText={(text) =>
-                    setNumero(text.replace(/[^0-9]/g, "").slice(0, 2))
-                  }
-                  keyboardType="number-pad"
-                  returnKeyType="done"
-                  blurOnSubmit={false}
-                  maxLength={2}
-                />
-                {mSorteo.useReventado && (
-                  <TouchableOpacity
-                    style={styles.iconButton}
-                    onPress={toggleColor}
+              {/* Card 1: Sorteo, Fecha y Número Premiado */}
+              <View style={styles.formCard}>
+                <View style={styles.formRow}>
+                  <Pressable
+                    style={styles.selectorDropdown}
+                    onPress={() => setModalVisible(true)}
                   >
+                    <View style={{ flex: 1, justifyContent: "center" }}>
+                      <Text
+                        style={[
+                          styles.selectorValue,
+                          !sorteoNombre && { color: "#94A3B8" },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {sorteoNombre || "Seleccionar Sorteo"}
+                      </Text>
+                    </View>
                     <MaterialIcons
-                      name="circle"
-                      size={20}
-                      color={colors[colorIndex]}
+                      name="arrow-drop-down"
+                      size={24}
+                      color="#64748B"
                     />
-                  </TouchableOpacity>
+                  </Pressable>
+
+                  {Platform.OS === "web" ? (
+                    <View style={{ flex: 1 }}>
+                      <DatePickerWeb
+                        value={fecha}
+                        isDropdown={true}
+                        onChange={(date) => {
+                          if (date) {
+                            setFecha(date);
+                            mFechaSeleccionada.setFecha(date);
+                          }
+                        }}
+                      />
+                    </View>
+                  ) : (
+                    <>
+                      <Pressable
+                        onPress={() => setShowPicker(true)}
+                        style={styles.selectorDropdown}
+                      >
+                        <View style={{ flex: 1, justifyContent: "center" }}>
+                          <Text style={styles.selectorValue} numberOfLines={1}>
+                            {formattedDate || "Selecciona fecha"}
+                          </Text>
+                        </View>
+                        <MaterialIcons
+                          name="calendar-today"
+                          size={18}
+                          color="#64748B"
+                        />
+                      </Pressable>
+
+                      {showPicker && (
+                        <DateTimePicker
+                          value={fecha}
+                          mode="date"
+                          display={
+                            Platform.OS === "android" ? "calendar" : "spinner"
+                          }
+                          onChange={handleDateChange}
+                        />
+                      )}
+                    </>
+                  )}
+                </View>
+
+                {/* Fila de Número Premiado + Bolita (Normal / Reventado) */}
+                <View style={styles.numeroInputRow}>
+                  <TextInput
+                    ref={numeroRef}
+                    placeholder="Número"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.numeroInput}
+                    value={numero}
+                    onChangeText={(text) =>
+                      setNumero(text.replace(/[^0-9]/g, "").slice(0, 2))
+                    }
+                    keyboardType="number-pad"
+                    returnKeyType="done"
+                    blurOnSubmit={false}
+                    maxLength={2}
+                  />
+
+                  {mSorteo?.useReventado && (
+                    <TouchableOpacity
+                      style={[
+                        styles.bolitaButton,
+                        currentColor === "red" && styles.bolitaButtonRed,
+                      ]}
+                      onPress={toggleColor}
+                      activeOpacity={0.8}
+                    >
+                      <View
+                        style={[
+                          styles.bolitaCircle,
+                          currentColor === "red"
+                            ? styles.bolitaCircleRed
+                            : styles.bolitaCircleWhite,
+                        ]}
+                      />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
+              {/* Card 2: Resumen de Premios (Visible en Web Grande en el panel izquierdo) */}
+              {isWeb && (
+                <View style={styles.summaryCard}>
+                  <View style={styles.summaryGridRow}>
+                    <View
+                      style={[
+                        styles.summaryCell,
+                        styles.summaryCellRightBorder,
+                      ]}
+                    >
+                      <Text style={styles.summaryLabel}>PREMIO NORMAL</Text>
+                      <Text style={styles.summaryValueDark}>
+                        ₡{totalPremioNormal.toLocaleString()}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCell}>
+                      <Text style={styles.summaryLabel}>PREMIO REVENTADO</Text>
+                      <Text
+                        style={[
+                          styles.summaryValueDark,
+                          totalPremioRev > 0 && { color: "#DC2626" },
+                        ]}
+                      >
+                        ₡{totalPremioRev.toLocaleString()}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.summaryRowSeparator} />
+
+                  <View style={styles.summaryGridRow}>
+                    <View
+                      style={[
+                        styles.summaryCell,
+                        styles.summaryCellRightBorder,
+                      ]}
+                    >
+                      <Text style={styles.summaryLabel}>TICKETS PREMIADOS</Text>
+                      <Text style={styles.summaryValueDark}>
+                        {tiemposFiltrados.length}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryCell}>
+                      <Text style={styles.summaryLabel}>APUESTA AL NÚMERO</Text>
+                      <Text
+                        style={[
+                          styles.summaryValueDark,
+                          { color: theme.primary },
+                        ]}
+                      >
+                        ₡{totalApostado.toLocaleString()}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* PANEL DERECHO / INFERIOR: Lista de Tickets Premiados */}
+            <View style={styles.listContainer}>
+              <View style={styles.tableMetaBar}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  <Text style={styles.tableMetaTitle}>TICKETS PREMIADOS</Text>
+                  <View style={styles.tableCountBadge}>
+                    <Text style={styles.tableCountText}>
+                      {tiemposFiltrados.length}{" "}
+                      {tiemposFiltrados.length === 1 ? "ticket" : "tickets"}
+                    </Text>
+                  </View>
+                </View>
+
+                {numero.trim().length === 2 && (
+                  <View style={styles.metaRightGroup}>
+                    <View style={styles.winningNumTag}>
+                      <Text style={styles.winningNumTagText}>
+                        Nº {numero.trim()}
+                      </Text>
+                    </View>
+                    {currentColor === "red" && (
+                      <View style={styles.revActiveTag}>
+                        <Text style={styles.revActiveTagText}>REVENTADO</Text>
+                      </View>
+                    )}
+                  </View>
                 )}
               </View>
-            </View>
-            <Divider />
-            <View style={[styles.listContainer, !isWeb && { marginTop: 0 }]}>
-              <ScrollView contentContainerStyle={{ paddingHorizontal: 10 }}>
-                {tiemposFiltrados.map((item, index) => (
-                  <Pressable key={item.id || index} style={styles.item}>
-                    <Text style={{ fontWeight: "bold" }}>
-                      Código: # {item.id || ""}
-                    </Text>
-                    <Text style={{ color: "#555" }}>
-                      Hora:{" "}
-                      {formatHour_custom(
-                        new Date(item.createdAt),
-                        "hh:mm:ss a",
-                      )}
-                    </Text>
 
-                    <Text style={{ fontWeight: "bold" }}>
-                      Cliente: {item.clientName || "Sin nombre"}
-                    </Text>
+              <View style={styles.tableCard}>
+                <View
+                  style={[
+                    styles.tableHeaderRow,
+                    {
+                      backgroundColor: theme?.secondary || "#F8FAFC",
+                      borderBottomColor: theme?.isDarkSecondary
+                        ? "rgba(255, 255, 255, 0.12)"
+                        : "#E2E8F0",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tableHeaderText,
+                      { color: headerTextColor, flex: 1 },
+                    ]}
+                  >
+                    DETALLE DEL TICKET Y CLIENTE
+                  </Text>
+                  <Text
+                    style={[
+                      styles.tableHeaderText,
+                      { color: headerTextColor, textAlign: "right" },
+                    ]}
+                  >
+                    MONTO PREMIO
+                  </Text>
+                </View>
 
-                    <Text style={{ fontWeight: "bold" }}>
-                      Premio: ₡{item.monto} x {item.prizeTimes} = ₡{item.premio}
-                    </Text>
-                    {currentColor === "red" && item.montoReventado > 0 && (
-                      <Text style={{ fontWeight: "bold" }}>
-                        Premio Reventado: ₡{item.montoReventado} x{" "}
-                        {item.revPrizeTimes} = ₡{item.revPremio}
+                <FlatList
+                  data={tiemposFiltrados}
+                  renderItem={renderPrizeItem}
+                  keyExtractor={(item, index) =>
+                    item.id ? String(item.id) : `prize-${index}`
+                  }
+                  style={{ flex: 1 }}
+                  nestedScrollEnabled={true}
+                  showsVerticalScrollIndicator={true}
+                  contentContainerStyle={
+                    tiemposFiltrados.length === 0
+                      ? { flexGrow: 1 }
+                      : { padding: 10, gap: 8 }
+                  }
+                  ListEmptyComponent={
+                    <View style={styles.emptyTableContainer}>
+                      <MaterialIcons
+                        name={
+                          numero.trim().length === 2
+                            ? "receipt-long"
+                            : "emoji-events"
+                        }
+                        size={40}
+                        color="#CBD5E1"
+                      />
+                      <Text style={styles.emptyTableTitle}>
+                        {numero.trim().length === 2
+                          ? "Sin tickets premiados"
+                          : "Consulta de premios"}
                       </Text>
-                    )}
-                    <Text style={{ color: "#090" }}>
-                      Premio Total a pagar: ₡{item.premio + item.revPremio}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+                      <Text style={styles.emptyTableSubtitle}>
+                        {numero.trim().length === 2
+                          ? `No se encontraron tickets vendidos con el número ${numero.trim()} para este sorteo`
+                          : "Selecciona un sorteo, fecha y digita el número ganador de 2 dígitos"}
+                      </Text>
+                    </View>
+                  }
+                />
+              </View>
             </View>
           </View>
+
+          {/* Footer / Barra de Total (Estilo Venta 2 / Venta General 2) */}
           <View style={styles.totalBar}>
+            <View style={styles.totalBarLeft}>
+              {!isWeb && totalPremioRev > 0 && (
+                <View style={styles.breakdownPillRow}>
+                  <View style={styles.breakdownPill}>
+                    <Text style={styles.breakdownPillText}>
+                      Normal: ₡{totalPremioNormal.toLocaleString()}
+                    </Text>
+                  </View>
+                  <View style={[styles.breakdownPill, styles.breakdownPillRev]}>
+                    <Text style={styles.breakdownPillRevText}>
+                      Rev: ₡{totalPremioRev.toLocaleString()}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </View>
+
             <View style={styles.totalTextGroup}>
-              {/* <Text style={styles.totalText}>TOTAL: </Text> */}
-              <Text style={styles.totalValue}>TOTAL: ₡{total?.toFixed(0)}</Text>
+              <Text style={styles.totalLabel}>TOTAL:</Text>
+              <Text style={[styles.totalValue, { color: theme.primary }]}>
+                ₡{Number(total || 0).toLocaleString()}
+              </Text>
             </View>
           </View>
         </View>
+
         <SorteoSelectorModal
           visible={modalVisible}
           onClose={() => setModalVisible(false)}
@@ -620,407 +826,713 @@ export default function PremiosScreen({ navigation }) {
             fetchTiemposAnteriores(mSorteo.id, formatDate(fecha, "yyyy-MM-dd"));
           }}
           leftPosition
+          selectedDate={fecha}
         />
       </View>
 
       <Portal>
         {/* Diálogo print */}
-        <Dialog
+        <PrintTicketModal
           visible={dialogPrintVisible}
-          onDismiss={() => {}} // Evita cerrar al tocar fuera
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-              maxHeight: "95%",
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "100%",
-              elevation: 4,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
+          onClose={() => {
+            setDialogPrintVisible(false);
+            setWebviewHeight(100);
+            setIframeHeight(100);
+          }}
+          onShare={() => {
+            setLoaded(true);
+            setGenerateImage(true);
+          }}
+          onPrint={() => {
+            handlePrintBt();
+          }}
+          title="TICKET DE PREMIOS"
         >
-          {/* Diálogo Print */}
-          <Dialog.Content>
-            {dialogPrintVisible && html && (
-              <>
+          {dialogPrintVisible && html && (
+            <View
+              style={{
+                maxHeight: height * 0.6,
+                width: "100%",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <ScrollView
+                style={{
+                  width: "100%",
+                  backgroundColor: "white",
+                }}
+                contentContainerStyle={{
+                  alignItems: "center",
+                  paddingVertical: 8,
+                }}
+              >
                 <View
+                  ref={ticketRef}
+                  collapsable={false}
                   style={{
-                    maxHeight: height * 0.6, // Límite del 80% altura real
-                    width: "100%",
-                    alignItems: "center",
-                    justifyContent: "center",
+                    width: 225,
+                    borderWidth: 1,
+                    borderColor: "#ccc",
+                    overflow: "hidden",
                   }}
                 >
-                  <ScrollView
-                    style={{
-                      width: "100%",
-                      backgroundColor: "white",
-                      // borderWidth: 1,
-                      // borderColor: "#ccc",
-                    }}
-                    contentContainerStyle={{
-                      alignItems: "center",
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <View
-                      ref={ticketRef}
-                      collapsable={false}
-                      style={{
-                        width: 225,
-                        borderWidth: 1,
-                        borderColor: "#ccc",
-                        overflow: "hidden", // 👈 evitar scroll innecesario
-                      }}
-                    >
-                      {Platform.OS === "web" ? (
-                        <iframe
-                          ref={iframeRef}
-                          srcDoc={`
-                      <!DOCTYPE html>
-                      <html>
-                        <head>
-                          <meta name="viewport", initial-scale=1.0">
-                          <style>
-                          html { margin: 0; padding: 0; overflow: hidden; box-sizing: border-box; width: 100%; height: auto; }
-                            body { width:59mm; margin-left: 0px; padding: 0px; box-sizing: border-box; }
-                            .wrapper {
-                              // margin-left: 5px;
-                              //justify-content: "center"
-                              //width: 60mm;
-                              }
-                          </style>
-                          <script>
-                            function sendHeight() {
-                              const height = document.documentElement.scrollHeight;
-                              window.parent.postMessage({ type: "htmlHeight", height }, "*");
+                  {Platform.OS === "web" ? (
+                    <iframe
+                      ref={iframeRef}
+                      srcDoc={`
+                    <!DOCTYPE html>
+                    <html>
+                      <head>
+                        <meta name="viewport", initial-scale=1.0">
+                        <style>
+                        html { margin: 0; padding: 0; overflow: hidden; box-sizing: border-box; width: 100%; height: auto; }
+                          body { width:59mm; margin-left: 0px; padding: 0px; box-sizing: border-box; }
+                        </style>
+                        <script>
+                          function sendHeight() {
+                            const height = document.documentElement.scrollHeight;
+                            window.parent.postMessage({ type: "htmlHeight", height }, "*");
+                          }
+                  
+                          window.addEventListener("load", () => {
+                            sendHeight();
+                            setTimeout(sendHeight, 100);
+                            setTimeout(sendHeight, 300);                              
+                          });
+                  
+                          window.addEventListener("DOMContentLoaded", () => {
+                            const body = document.body;
+                            if (body) {
+                              const observer = new ResizeObserver(sendHeight);
+                              observer.observe(body);
                             }
-                    
-                            window.addEventListener("load", () => {
-                              sendHeight();
-                              // Retry a couple of times in case fonts/layouts shift content
-                              setTimeout(sendHeight, 100);
-                              setTimeout(sendHeight, 300);                              
+                          });
+                        </script>
+                      </head>
+                      <body>
+                        <div class="wrapper">
+                          ${html}
+                        </div>
+                       </body>
+                    </html>
+                  `}
+                      style={{
+                        width: "100%",
+                        height: iframeHeight,
+                        border: "none",
+                        display: "block",
+                      }}
+                      sandbox="allow-scripts allow-same-origin allow-modals"
+                    />
+                  ) : (
+                    <>
+                      <WebView
+                        originWhitelist={["*"]}
+                        source={{ html }}
+                        scalesPageToFit={false}
+                        onMessage={(event) => {
+                          const h = parseInt(event.nativeEvent.data, 10);
+                          setWebviewHeight(h);
+                        }}
+                        injectedJavaScript={`
+                   const meta = document.createElement('meta');
+                   meta.setAttribute('name', 'viewport');
+                   meta.setAttribute('content', 'width=245, initial-scale=1, maximum-scale=1, user-scalable=no');
+                   document.head.appendChild(meta);
+                   document.body.style.margin = '0';
+                   document.body.style.overflow = 'auto';
+                   document.documentElement.style.overflow = 'auto';
 
-                            });
-                    
-                            // Optional: observe height changes dynamically
-                             window.addEventListener("DOMContentLoaded", () => {
-                              const body = document.body;
-                              if (body) {
-                                const observer = new ResizeObserver(sendHeight);
-                                observer.observe(body);
-                              }
-                            });
+                   setTimeout(() => {
+                     const height = document.body.scrollHeight;
+                     window.ReactNativeWebView.postMessage(height.toString());
+                   }, 200);
+                   true;
+                 `}
+                        style={{
+                          width: "100%",
+                          height: webviewHeight || 100,
+                          backgroundColor: "white",
+                        }}
+                      />
 
+                      {generateImage && (
+                        <WebView
+                          originWhitelist={["*"]}
+                          renderToHardwareTextureAndroid={true}
+                          source={{
+                            html: `
+                          <!DOCTYPE html>
+                          <html>
+                            <head>
+                              <meta name="viewport" content="width=60mm, initial-scale=1.0">
+                              <style>
+                                body { margin: 0; padding: 0px; opacity: 0; background: transparent; box-sizing: border-box; }
+                              </style>
+                              <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+                            </head>
+                            <body>
+                              <div class="wrapper">
+                              <div id="ticket">${html}</div>
+                               </div>
+                              <script>
+                                window.onload = () => {
+                                  setTimeout(() => {
+                                      const el = document.getElementById("ticket");
+                                      if (!el) return;
+                                    html2canvas(el, {
+                                      scale: 2,
+                                      backgroundColor: "#ffffff"
+                                    }).then(canvas => {
+                                      const base64 = canvas.toDataURL("image/png");
+                                      window.ReactNativeWebView.postMessage(base64);
+                                    });
+                                  }, 500);
+                                };
+                              </script>
+                            </body>
+                          </html>
+                        `,
+                          }}
+                          javaScriptEnabled
+                          onMessage={async (event) => {
+                            const base64Image = event.nativeEvent.data;
+                            const path =
+                              FileSystem.documentDirectory +
+                              `ticket_${Date.now()}.png`;
 
-                          </script>
-                        </head>
-                        <body>
-                          <div class="wrapper">
-                            ${html}
-                          </div>
-                         </body>
-                      </html>
-                    `}
+                            await FileSystem.writeAsStringAsync(
+                              path,
+                              base64Image.replace(
+                                "data:image/png;base64,",
+                                "",
+                              ),
+                              { encoding: FileSystem.EncodingType.Base64 },
+                            );
+
+                            const canShare = await Sharing.isAvailableAsync();
+                            if (canShare) {
+                              await Sharing.shareAsync(path, {
+                                mimeType: "image/png",
+                                dialogTitle: "Compartir ticket",
+                              });
+                            }
+
+                            setGenerateImage(false);
+                            setDialogPrintVisible(false);
+                          }}
                           style={{
                             width: "100%",
-                            //width: 240,
-                            height: iframeHeight,
-                            border: "none",
-                            display: "block",
+                            height: "100%",
+                            opacity: 1,
+                            top: -9999,
+                            left: -9999,
+                            backgroundColor: "transparent",
+                            position: "absolute",
+                            pointerEvents: "none",
                           }}
-                          sandbox="allow-scripts allow-same-origin allow-modals"
                         />
-                      ) : (
-                        <>
-                          <WebView
-                            originWhitelist={["*"]}
-                            source={{ html }}
-                            scalesPageToFit={false}
-                            onMessage={(event) => {
-                              const height = parseInt(
-                                event.nativeEvent.data,
-                                10,
-                              );
-                              setWebviewHeight(height);
-                            }}
-                            injectedJavaScript={`
-                     const meta = document.createElement('meta');
-                     meta.setAttribute('name', 'viewport');
-                     meta.setAttribute('content', 'width=245, initial-scale=1, maximum-scale=1, user-scalable=no');
-                     document.head.appendChild(meta);
-                     document.body.style.margin = '0';
-                     document.body.style.overflow = 'auto';
-                     document.documentElement.style.overflow = 'auto';
- 
-                     setTimeout(() => {
-                       const height = document.body.scrollHeight;
-                       window.ReactNativeWebView.postMessage(height.toString());
-                     }, 200);
-                     true;
-                   `}
-                            style={{
-                              width: "100%",
-                              height: webviewHeight || 100,
-                              backgroundColor: "white",
-                              //marginLeft: 8,
-                            }}
-                          />
-
-                          {/* WebView oculto para generar imagen */}
-                          {generateImage && (
-                            <WebView
-                              originWhitelist={["*"]}
-                              renderToHardwareTextureAndroid={true}
-                              source={{
-                                html: `
-                            <!DOCTYPE html>
-                            <html>
-                              <head>
-                                <meta name="viewport" content="width=60mm, initial-scale=1.0">
-                                <style>
-                                  body { margin: 0; padding: 0px; opacity: 0; background: transparent; box-sizing: border-box; }
-                                 .wrapper {
-                                    //margin-left: 30px;
-                                    //width: 56mm;
-                                    }
-                                  </style>
-                                <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-                              </head>
-                              <body>
-                                <div class="wrapper">
-                                <div id="ticket">${html}</div>
-                                 </div>
-                                <script>
-                                  window.onload = () => {
-                                    console.log("ONLOAD fired");
-
-                                    setTimeout(() => {
-                                        const el = document.getElementById("ticket");
-                                        if (!el) {
-                                          console.log("No ticket element found");
-                                          return;
-                                        }
-
-                                      html2canvas(el, {
-                                        scale: 2,
-                                        backgroundColor: "#ffffff"
-                                      }).then(canvas => {
-                                        console.log("Canvas generated");
-                                        const base64 = canvas.toDataURL("image/png");
-                                        window.ReactNativeWebView.postMessage(base64);
-                                      });
-                                    }, 500);
-                                  };
-                                </script>
-                              </body>
-                            </html>
-                          `,
-                              }}
-                              javaScriptEnabled
-                              onMessage={async (event) => {
-                                //setImageToShare(event.nativeEvent.data);
-
-                                const base64Image = event.nativeEvent.data;
-                                const path =
-                                  FileSystem.documentDirectory +
-                                  `ticket_${Date.now()}.png`;
-
-                                await FileSystem.writeAsStringAsync(
-                                  path,
-                                  base64Image.replace(
-                                    "data:image/png;base64,",
-                                    "",
-                                  ),
-                                  { encoding: FileSystem.EncodingType.Base64 },
-                                );
-
-                                const canShare =
-                                  await Sharing.isAvailableAsync();
-                                if (canShare) {
-                                  await Sharing.shareAsync(path, {
-                                    mimeType: "image/png",
-                                    dialogTitle: "Compartir ticket",
-                                  });
-                                  //setRefreshHeader(true);
-                                }
-
-                                setGenerateImage(false);
-                                setDialogPrintVisible(false);
-                              }}
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                opacity: 1,
-                                top: -9999,
-                                left: -9999,
-                                backgroundColor: "transparent",
-                                position: "absolute",
-                                pointerEvents: "none",
-                              }}
-                            />
-                          )}
-                        </>
                       )}
-                    </View>
-                  </ScrollView>
+                    </>
+                  )}
                 </View>
-              </>
-            )}
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                setDialogPrintVisible(false);
-                setWebviewHeight(100);
-                setIframeHeight(100);
-              }}
-            >
-              CERRAR
-            </Button>
-            <Button
-              textColor="green"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                setLoaded(true);
-                setGenerateImage(true);
-                // setWebviewHeight(100);
-                // setIframeHeight(100);
-                // montoRef.current?.focus();
-                // limpiarDespuesDeImprimir();
-                // setDialogPrintVisible(false);
-              }}
-            >
-              COMPARTIR
-            </Button>
-            <Button
-              textColor="green"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                // if (Platform.OS === "web" && iframeRef.current) {
-                //   const iframeWindow = iframeRef.current.contentWindow;
-                //   iframeWindow.focus();
-                //   iframeWindow.print();
-                // }
-                // if (Platform.OS === "android") {
-                //   handlePrintBt();
-                // }
-                handlePrintBt();
-                //montoRef.current?.focus();
-                //setWebviewHeight(100);
-                //setIframeHeight(100);
-              }}
-            >
-              IMPRIMIR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
+              </ScrollView>
+            </View>
+          )}
+        </PrintTicketModal>
       </Portal>
     </Provider>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
+  handleBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#CBD5E1",
+    alignSelf: "center",
+    marginVertical: 8,
+  },
+  container: {
+    flex: 1,
+    backgroundColor: "#F8FAFC",
+    paddingRight: 14,
+    paddingLeft: 14,
+    paddingBottom: 12,
+    justifyContent: "flex-start",
+  },
+  loadingOverlay: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: "rgba(255,255,255,0.7)",
     justifyContent: "center",
     alignItems: "center",
     zIndex: 9999,
   },
-  container: {
+  formAndListContainer: {
+    flexDirection: "column",
+    marginTop: 10,
     flex: 1,
-    backgroundColor: "#fff",
-    paddingRight: 16,
-    paddingLeft: 16,
-    paddingBottom: 16,
+    minHeight: 0,
   },
-  formAndListContainer: { flexDirection: "column", marginTop: 20, flex: 1 },
-  webLayout: { flexDirection: "row" },
-  formContainer: { marginBottom: 20 },
-  webFormContainer: { marginRight: 20, minWidth: 410, maxWidth: 410 },
+  webLayout: {
+    flexDirection: "row",
+    gap: 16,
+    marginTop: 12,
+  },
+  formContainer: {
+    marginBottom: 8,
+  },
+  webFormContainer: {
+    width: 380,
+    minWidth: 360,
+    marginBottom: 0,
+  },
+  webFormContainerCompact: {
+    width: 320,
+    minWidth: 300,
+  },
+  formCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
   formRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    marginBottom: 10,
-  },
-  row: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
-  listContainer: { flex: 1, maxHeight: 900 },
-  inputSmall: {
-    flex: 1,
-    borderBottomWidth: 1,
-    borderColor: "#ccc",
-    padding: 8,
-    minHeight: 40,
-  },
-  inputSmallSorteo: {
-    flex: 1,
-    borderBottomWidth: 1,
-    borderColor: "#ccc",
-    padding: 8,
-    minHeight: 40,
-    minWidth: 80,
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
-    justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#e6e1e1",
-    borderRadius: 8,
+    gap: 8,
   },
-  item: { paddingVertical: 10, borderBottomWidth: 1, borderColor: "#eee" },
-  totalBar: {
-    marginTop: 10,
+  selectorDropdown: {
+    flex: 1,
     flexDirection: "row",
-    justifyContent: "flex-end",
-    paddingTop: 10,
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+  },
+  selectorValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  numeroInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  numeroInput: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  bolitaButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#F8FAFC",
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  bolitaButtonRed: {
+    borderColor: "#FCA5A5",
+    backgroundColor: "#FEF2F2",
+  },
+  bolitaCircle: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+  },
+  bolitaCircleWhite: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#94A3B8",
+  },
+  bolitaCircleRed: {
+    backgroundColor: "#DC2626",
+    borderWidth: 1.5,
+    borderColor: "#B91C1C",
+  },
+
+  // Summary Card en Panel Izquierdo (Web Grande)
+  summaryCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  summaryGridRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  summaryRowSeparator: {
+    height: 1,
+    backgroundColor: "#EEF2F6",
+    marginHorizontal: 6,
+  },
+  summaryCell: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+  },
+  summaryCellRightBorder: {
+    borderRightWidth: 1,
+    borderRightColor: "#EEF2F6",
+  },
+  summaryLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#64748B",
+    marginBottom: 4,
+    textTransform: "uppercase",
+  },
+  summaryValueDark: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#0F172A",
+  },
+
+  // Panel Derecho / Lista de Tickets Premiados
+  listContainer: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
+  tableMetaBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: 22,
+    minHeight: 22,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  tableMetaTitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.5,
+  },
+  tableCountBadge: {
+    height: 20,
+    backgroundColor: "#E2E8F0",
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tableCountText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#334155",
+    lineHeight: 13,
+  },
+  metaRightGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  winningNumTag: {
+    height: 20,
+    backgroundColor: "#0F172A",
+    borderWidth: 1,
+    borderColor: "#0F172A",
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  winningNumTagText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "800",
+    lineHeight: 13,
+  },
+  revActiveTag: {
+    height: 20,
+    backgroundColor: "#FEE2E2",
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  revActiveTagText: {
+    color: "#DC2626",
+    fontSize: 11,
+    fontWeight: "800",
+    lineHeight: 13,
+  },
+  tableCard: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  tableHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#F8FAFC",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+  },
+  tableHeaderText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#64748B",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+
+  // Cards de cada Ticket Premiado
+  prizeCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderLeftWidth: 4,
+    borderLeftColor: "#16A34A",
+    padding: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  prizeCardTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  prizeIconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: "#F0FDF4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  prizeInfoCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  prizeTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 2,
+  },
+  prizeTicketCode: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  prizeNumberPill: {
+    backgroundColor: "#0F172A",
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  prizeNumberPillText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  prizeClientText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  prizeTimeText: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 1,
+  },
+  prizeAmountCol: {
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  prizeAmountLabel: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#64748B",
+    letterSpacing: 0.3,
+    marginBottom: 2,
+  },
+  prizeAmountValue: {
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#16A34A",
+  },
+  prizeBreakdownStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+    paddingTop: 8,
     borderTopWidth: 1,
-    borderColor: "#ccc",
+    borderTopColor: "#F1F5F9",
+    gap: 8,
+  },
+  prizeBreakdownItem: {
+    flex: 1,
+  },
+  prizeBreakdownItemRight: {
+    alignItems: "flex-end",
+  },
+  prizeBreakdownLabel: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#64748B",
+    marginBottom: 2,
+  },
+  prizeBreakdownFormula: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  prizeBreakdownStrong: {
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  // Estado Vacío
+  emptyTableContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+  },
+  emptyTableTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#64748B",
+    marginTop: 8,
+  },
+  emptyTableSubtitle: {
+    fontSize: 12,
+    color: "#94A3B8",
+    textAlign: "center",
+    marginTop: 4,
+    maxWidth: 280,
+  },
+
+  // Footer (idéntico a Venta 2 / Venta General 2)
+  totalBar: {
+    marginTop: 8,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: "#ffffff",
+    borderTopWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  totalBarLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 1,
+  },
+  breakdownPillRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexWrap: "wrap",
+  },
+  breakdownPill: {
+    backgroundColor: "#F1F5F9",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+  },
+  breakdownPillText: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#334155",
+  },
+  breakdownPillRev: {
+    backgroundColor: "#FEE2E2",
+    borderColor: "#FCA5A5",
+  },
+  breakdownPillRevText: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#DC2626",
   },
   totalTextGroup: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    flexShrink: 1,
-    gap: 8,
+    alignItems: "center",
+    gap: 6,
   },
-  totalText: { fontWeight: "bold", fontSize: 20 },
+  totalLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#334155",
+  },
   totalValue: {
-    fontSize: 20,
-    marginLeft: 4,
+    fontSize: 18,
     fontWeight: "bold",
-    minWidth: 250,
-    textAlign: "right",
   },
 });

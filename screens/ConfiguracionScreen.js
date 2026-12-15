@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+/* global setTimeout, clearTimeout */
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -7,133 +8,109 @@ import {
   TouchableOpacity,
   TextInput,
   Switch,
+  Modal,
   useWindowDimensions,
   Platform,
   ScrollView,
   ActivityIndicator,
   TouchableWithoutFeedback,
+  Animated,
+  Easing,
+  Keyboard,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useSnackbar } from "../context/SnackbarContext"; // Ajusta el path
+import { useIsFocused } from "@react-navigation/native";
+import { useSnackbar } from "../context/SnackbarContext";
 
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useKeypad } from "../context/KeypadContext";
+import { getKeypadHeight } from "../components/v2/NumericKeypadV2";
+import { useTour } from "../context/TourContext";
+import ShowcaseSpotlight from "../components/showcase/ShowcaseSpotlight";
 import CuentaModal from "../components/CuentaModal";
 import PrinterSizeSelectorModal from "../components/PrinterSizeSelectorModal";
 import PrinterSelectorModal from "../components/PrinterSelectorModal";
-import { useTiempo } from "../models/mTiempoContext";
-import { generateHTML } from "../utils/share/generateHTML"; // Ajusta según tu estructura
+import { buildTicketViewModelV2 } from "../utils/v2/ticketViewModelV2";
+import {
+  getPaperColumns,
+  renderEscPosPreviewHTML,
+} from "../utils/v2/escPosTicketV2";
 import Constants from "expo-constants";
 import { WebView } from "react-native-webview";
 import useCheckAppVersion from "../utils/versionChecker";
-import { ht } from "date-fns/locale";
 import mSorteo from "../models/mSorteoSingleton.js";
 import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
+
 let crashlytics;
 if (Platform.OS !== "web") {
   crashlytics = require("@react-native-firebase/crashlytics").default;
 }
 
-export default function ConfiguracionScreen({ navigation, route }) {
-  //crashlytics().setAttributes({ screen: "configuracion" }); // atributos adicionales
+export default function ConfiguracionScreen({ navigation }) {
   const { showSnackbar } = useSnackbar();
+  const { isTourActive, setTourActive, isStepPending, markStepCompleted } =
+    useTour();
   const [cuentaModalVisible, setCuentaModalVisible] = useState(false);
-  const [dialogVisible, setDialogVisible] = useState(false);
-  const [categoriaDialogVisible, setCategoriaDialogVisible] = useState(false); // Diálogo selector de categoría
-  const [dialogTicketsVisible, setDialogTicketsVisible] = useState(false);
-  const [dialogRestringidoVisible, setDialogRestringidoVisible] =
-    useState(false);
-  const [ultimoTicket, setUltimoTicket] = useState(null);
-  const [modalPrinterVisible, setModalPrinterVisible] = useState(false);
+  const [previewModalVisible, setPreviewModalVisible] = useState(false);
 
-  const [html, setHtml] = React.useState(null);
-  const [iframeHeight, setIframeHeight] = useState(100);
-  const [webviewHeight, setWebviewHeight] = useState(100); // altura inicial mínima
+  const cuentaButtonRef = useRef(null);
+  const [cuentaSpotlightVisible, setCuentaSpotlightVisible] = useState(false);
 
-  const iframeRef = useRef(null);
-
-  const { checking, checkVersion } = useCheckAppVersion(false);
-
-  const [categoriaSeleccionada, setCategoriaSeleccionada] = useState(null);
-  const [categoriasMonto, setCategoriasMonto] = useState("");
-  const [categoriasTerminaEn, setCategoriasTerminaEn] = useState("");
-  const [categoriasInicianCon, setCategoriasInicianCon] = useState("");
-  const [categoriasDesde, setCategoriasDesde] = useState("");
-  const [categoriasHasta, setCategoriasHasta] = useState("");
-  const [categoriasExtraerTexto, setCategoriasExtraerTexto] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [modalPrintPaperSizeVisible, setModalPrintPaperSizeVisible] =
-    useState(false);
-
-  const [categoriasMontoTemporal, setCategoriasMontoTemporal] =
-    useState(categoriasMonto);
-
-  const menuAnchorRef = useRef(null);
+  const stepKey = "config_account_button";
+  const isConfigStepPending = isStepPending(stepKey);
 
   useEffect(() => {
-    if (dialogVisible) setCategoriasMontoTemporal(categoriasMonto);
-  }, [dialogVisible]);
+    let timer;
+    if (isConfigStepPending) {
+      timer = setTimeout(() => {
+        setCuentaSpotlightVisible(true);
+      }, 400);
+    } else {
+      setCuentaSpotlightVisible(false);
+    }
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [isConfigStepPending]);
+
+  const handleFinishConfigShowcase = () => {
+    setCuentaSpotlightVisible(false);
+    markStepCompleted(stepKey);
+  };
+
+  const handleOpenCuentaFromConfigShowcase = () => {
+    handleFinishConfigShowcase();
+    setCuentaModalVisible(true);
+  };
+
+  const handleToggleTour = async (val) => {
+    await setTourActive(val);
+    if (val) {
+      showSnackbar(
+        "Tour activado. Se mostrará en las pantallas activas y accesos de cuenta.",
+        1,
+      );
+    } else {
+      showSnackbar("Tour desactivado.", 2);
+    }
+  };
+
+  const [modalPrinterVisible, setModalPrinterVisible] = useState(false);
+  const [modalPrintPaperSizeVisible, setModalPrintPaperSizeVisible] =
+    useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const [html, setHtml] = useState(null);
+  const [iframeHeight, setIframeHeight] = useState(100);
+  const [webviewHeight, setWebviewHeight] = useState(100);
+  const iframeRef = useRef(null);
+
+  const { checkVersion } = useCheckAppVersion(false);
 
   const apkVersion =
     Constants.manifest?.version || Constants.expoConfig?.version;
 
-  //PROMESAS
-  const resolverDialogRef = useRef(null);
-  const [dialogNumeroRestringido, setDialogNumeroRestringido] = useState("");
-  const [
-    dialogMontoRestringidoDisponible,
-    setDialogMontoRestringidoDisponible,
-  ] = useState("");
-  function esperarConfirmacionDialog(numero, montoDisponible) {
-    return new Promise((resolve) => {
-      setDialogNumeroRestringido(numero);
-      setDialogMontoRestringidoDisponible(montoDisponible);
-      setDialogRestringidoVisible(true); // mostrar el Dialog
-      // Guardamos el resolver para llamarlo después
-
-      resolverDialogRef.current = resolve;
-    });
-  }
-
-  // 🔹 MÉTODOS DEL DIÁLOGO
-  const openDialogRestringido = () => {
-    setDialogRestringidoVisible(true);
-  };
-
-  const closeDialogRestringido = () => {
-    setNumero("");
-    numeroRef.current?.focus();
-    setDialogRestringidoVisible(false);
-  };
-  const openDialogTickets = () => {
-    setDialogTicketsVisible(true);
-  };
-
-  const closeDialogTickets = () => {
-    setDialogTicketsVisible(false);
-  };
-  // const openDialogCategorias = () => {
-  //   closeMenuHeader();
-  //   setDialogVisible(true);
-  // };
-  const openDialogCategorias = useCallback(() => {
-    setDialogVisible(true);
-  }, []);
-
-  const closeDialogCategorias = () => {
-    setDialogVisible(false);
-    setCategoriaSeleccionada(null);
-    setCategoriasMonto("");
-    setCategoriasTerminaEn("");
-    setCategoriasInicianCon("");
-    setCategoriasDesde("");
-    setCategoriasHasta("");
-    setCategoriasExtraerTexto("");
-  };
-
-  useEffect(() => { }, [categoriaDialogVisible]);
-
-  const { tiempo, setTiempo, resetTiempo, setClientName } = useTiempo();
   const {
     userData,
     ticketProfile,
@@ -141,9 +118,14 @@ export default function ConfiguracionScreen({ navigation, route }) {
     saveTicketProfile,
     logout,
   } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
 
-  const settingBackendURL = userData.settings.find(
+  const ticketProfileRef = useRef(ticketProfile);
+  useEffect(() => {
+    ticketProfileRef.current = ticketProfile;
+  }, [ticketProfile]);
+
+  const settingBackendURL = userData?.settings?.find(
     (s) => s.backend_url !== undefined,
   );
   const backend_url = settingBackendURL ? settingBackendURL.backend_url : "";
@@ -158,10 +140,7 @@ export default function ConfiguracionScreen({ navigation, route }) {
   };
 
   const displayName =
-    userData?.name ||
-    ticketProfile?.sellerName ||
-    userData?.username ||
-    "U";
+    userData?.name || ticketProfile?.sellerName || userData?.username || "U";
   const userInitials = getInitials(displayName);
 
   const handleLogout = () => {
@@ -173,7 +152,6 @@ export default function ConfiguracionScreen({ navigation, route }) {
 
   const [innerPrinter, setInnerPrinter] = useState(false);
 
-  // Detectar si ya viene asignado "00:11:22:33:44:55"
   useEffect(() => {
     if (ticketProfile?.lastPrinterMacAddress === "00:11:22:33:44:55") {
       setInnerPrinter(true);
@@ -187,11 +165,46 @@ export default function ConfiguracionScreen({ navigation, route }) {
   useEffect(() => {
     if (Platform.OS !== "web" && crashlytics) {
       crashlytics().setAttributes({
-        screen: "configuracion",
+        screen: "configuracion_v2",
       });
-      crashlytics().log("📌 Entrando a pantalla configuracion");
+      crashlytics().log("📌 Entrando a pantalla configuracion v2");
     }
   }, [userData, backend_url]);
+
+  const dismissKeypadRef = useRef(null);
+
+  const handleSave = async () => {
+    dismissKeypadRef.current?.();
+    const currentProfile = ticketProfileRef.current;
+    setLoading(true);
+    if (currentProfile) {
+      try {
+        const url = `${backend_url}/api/ticketProfile/${currentProfile?.userId}`;
+        const response = await fetch(url, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(currentProfile),
+        });
+
+        if (!response.ok) {
+          showSnackbar("Error al guardar la configuración.", 3);
+          throw new Error(`Error en el envío: ${response.status}`);
+        }
+        await response.json();
+        showSnackbar("La configuración fue guardada correctamente.", 1);
+        await saveTicketProfile(currentProfile);
+        setLoading(false);
+      } catch (error) {
+        console.error("Error al guardar la configuración.", error);
+        showSnackbar("Error al guardar la configuración.", 3);
+        setLoading(false);
+      }
+    } else {
+      setLoading(false);
+    }
+  };
 
   React.useLayoutEffect(() => {
     navigation.setOptions({
@@ -200,24 +213,29 @@ export default function ConfiguracionScreen({ navigation, route }) {
       headerTintColor: "#fff",
       headerRight: () => (
         <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <MaterialIcons
-            name="save"
-            size={24}
-            color="#fff" // Blanco para contraste con fondo verde
-            style={{ marginRight: 20 }}
+          <TouchableOpacity
             onPress={handleSave}
-          />
+            style={{ marginRight: 20 }}
+            activeOpacity={0.7}
+          >
+            <MaterialIcons name="save" size={24} color="#fff" />
+          </TouchableOpacity>
           {Platform.OS === "android" && (
-            <MaterialIcons
-              name="system-update"
-              size={24}
-              color="#fff" // Blanco para contraste con fondo verde
-              style={{ marginRight: 20 }}
+            <TouchableOpacity
               onPress={checkVersion}
-            />
+              style={{ marginRight: 20 }}
+              activeOpacity={0.7}
+            >
+              <MaterialIcons name="system-update" size={24} color="#fff" />
+            </TouchableOpacity>
           )}
           <TouchableOpacity
-            onPress={() => setCuentaModalVisible(true)}
+            ref={cuentaButtonRef}
+            collapsable={false}
+            onPress={() => {
+              dismissKeypadRef.current?.();
+              setCuentaModalVisible(true);
+            }}
             style={styles.avatarButton}
             activeOpacity={0.8}
           >
@@ -226,100 +244,264 @@ export default function ConfiguracionScreen({ navigation, route }) {
         </View>
       ),
     });
-  }, [navigation, userInitials, theme]);
-
-  const [tiemposAnteriores, setTiemposAnteriores] = useState([]);
-
-  const [sorteoNombre, setSorteoNombre] = useState("");
-  const [sorteoId, setSorteoId] = useState(null);
-
-  const [menuVisible, setMenuVisible] = useState(false);
-  const [limpiar, setLimpiar] = useState(true);
-  const [reventar, setReventar] = useState(false);
-  const [sorteo, setSorteo] = useState("");
-  const [fecha, setFecha] = useState(new Date()); // Siempre inicializa con un Date válido
-  const [monto, setMonto] = useState("");
-  const [numero, setNumero] = useState("");
-  const [montoDisponible, setMontoDisponible] = useState("");
-  const [montoReventado, setMontoReventado] = useState("");
-  const [useReventado, setUseReventado] = useState(false);
-  const [abiertoPorReventado, setAbiertoPorReventado] = useState(false);
-
-  const toggleMenu = () => setMenuVisible(!menuVisible);
-  const [showPicker, setShowPicker] = useState(false);
-
-  const numeroRef = useRef(null);
-  const montoRef = useRef(null);
+  }, [navigation, userInitials, theme, ticketProfile]);
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
-  const isLandscape = width > height;
-  const handleCambiarContrasena = async () => {
-    const tokenCambiarContrasena = await fetchTokenCambiarContrasena();
-    navigation.navigate("ResetPassword", {
-      token: tokenCambiarContrasena,
-    });
-  };
+  const isFocused = useIsFocused();
 
-  const fetchTokenCambiarContrasena = async () => {
-    setLoading(true);
-    const getTokenBody = { generatedBy: 0 };
-    if (userData) {
-      let result;
-      try {
-        const url = `https://auth.tiempos.website/token/${userData.email}`;
-        const response = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(getTokenBody),
+  const {
+    openKeypad,
+    toggleKeypad,
+    closeKeypad,
+    isKeypadVisible,
+    activeFieldId,
+    updateValue,
+    setDockRect,
+    defaultAmountKeypadMode,
+    setDefaultAmountKeypadMode,
+  } = useKeypad();
+
+  const isConfigKeypadActive = Boolean(
+    isKeypadVisible && activeFieldId && activeFieldId.startsWith("config_"),
+  );
+
+  const mobileScrollViewRef = useRef(null);
+  const numericDefaultBtnRef = useRef(null);
+  const amountsDefaultBtnRef = useRef(null);
+  const keypadPrefStepKey = "config_keypad_default_mode";
+  const isKeypadPrefStepPending = isStepPending(keypadPrefStepKey);
+  const [keypadPrefStep, setKeypadPrefStep] = useState(0); // 0 = oculto, 1 = Numérico, 2 = Montos
+
+  useEffect(() => {
+    const blockedByOtherModalOrTour =
+      !isFocused ||
+      !isKeypadPrefStepPending ||
+      isConfigStepPending ||
+      cuentaSpotlightVisible ||
+      cuentaModalVisible ||
+      previewModalVisible ||
+      modalPrintPaperSizeVisible ||
+      modalPrinterVisible;
+
+    if (blockedByOtherModalOrTour) {
+      setKeypadPrefStep(0);
+      return undefined;
+    }
+
+    let scrollTimer;
+    let showTimer;
+    if (!isWeb && mobileScrollViewRef.current?.scrollToEnd) {
+      scrollTimer = setTimeout(() => {
+        mobileScrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 150);
+    }
+    showTimer = setTimeout(() => {
+      setKeypadPrefStep(1);
+    }, !isWeb ? 550 : 400);
+
+    return () => {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      if (showTimer) clearTimeout(showTimer);
+    };
+  }, [
+    isFocused,
+    isWeb,
+    isKeypadPrefStepPending,
+    isConfigStepPending,
+    cuentaSpotlightVisible,
+    cuentaModalVisible,
+    previewModalVisible,
+    modalPrintPaperSizeVisible,
+    modalPrinterVisible,
+  ]);
+
+  const handleFinishKeypadPrefShowcase = useCallback(() => {
+    setKeypadPrefStep(0);
+    markStepCompleted(keypadPrefStepKey);
+  }, [markStepCompleted]);
+  const keypadSlotRef = useRef(null);
+  const keypadSlotHeight = useMemo(
+    () => getKeypadHeight(height, isWeb, true),
+    [height, isWeb],
+  );
+
+  const measureKeypadSlot = useCallback(() => {
+    if (Platform.OS !== "web" || !isFocused || !isConfigKeypadActive) {
+      return;
+    }
+    const node = keypadSlotRef.current;
+    if (!node) return;
+    if (typeof node.getBoundingClientRect === "function") {
+      const r = node.getBoundingClientRect();
+      if (r && r.width > 0) {
+        setDockRect((prev) => {
+          if (
+            prev &&
+            Math.abs(prev.left - r.left) < 1 &&
+            Math.abs(prev.top - r.top) < 1 &&
+            Math.abs(prev.width - r.width) < 1 &&
+            Math.abs(prev.height - r.height) < 1
+          ) {
+            return prev;
+          }
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
         });
-
-        if (!response.ok) {
-          showSnackbar("Error al generar token.", 3);
-          throw new Error(`Error al generar toen: ${response.status}`);
-        }
-        result = await response.json();
-        showSnackbar("Token generado correctamente.", 1);
-        setLoading(false);
-        return result;
-      } catch (error) {
-        console.error("Error al generar token.", error);
-        showSnackbar("Error al generar token.", 3);
-        setLoading(false);
-        return null;
       }
     }
-  };
+  }, [isFocused, isConfigKeypadActive, setDockRect]);
 
-  const handleSave = async () => {
-    setLoading(true);
-    if (ticketProfile) {
-      let result;
-      try {
-        const url = `${backend_url}/api/ticketProfile/${ticketProfile?.userId}`;
-        const response = await fetch(url, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(ticketProfile),
-        });
-
-        if (!response.ok) {
-          showSnackbar("Error al guardar la configuración.", 3);
-          throw new Error(`Error en el envío: ${response.status}`);
-        }
-        result = await response.json();
-        showSnackbar("La configuración fue guardada correctamente.", 1);
-        await saveTicketProfile(ticketProfile);
-        setLoading(false);
-      } catch (error) {
-        console.error("Error al guardar la configuración.", error);
-        showSnackbar("Error al guardar la configuración.", 3);
-        setLoading(false);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !isFocused || !isConfigKeypadActive) {
+      if (isFocused && !isConfigKeypadActive) {
+        setDockRect(null);
       }
+      return;
+    }
+    const raf = requestAnimationFrame(measureKeypadSlot);
+    return () => cancelAnimationFrame(raf);
+  }, [
+    isWeb,
+    isFocused,
+    isConfigKeypadActive,
+    width,
+    height,
+    measureKeypadSlot,
+    setDockRect,
+  ]);
+
+  useEffect(() => {
+    if (!isFocused && activeFieldId && activeFieldId.startsWith("config_")) {
+      closeKeypad();
+      setDockRect(null);
+    }
+  }, [isFocused, activeFieldId, closeKeypad, setDockRect]);
+
+  const ticketTitleRef = useRef(null);
+  const sellerNameRef = useRef(null);
+  const phoneNumberRef = useRef(null);
+  const ticketFooterRef = useRef(null);
+  const printerMacRef = useRef(null);
+
+  const dismissConfigInputsAndKeypad = useCallback(() => {
+    ticketTitleRef.current?.blur?.();
+    sellerNameRef.current?.blur?.();
+    phoneNumberRef.current?.blur?.();
+    ticketFooterRef.current?.blur?.();
+    printerMacRef.current?.blur?.();
+    Keyboard.dismiss();
+    if (isKeypadVisible && activeFieldId && activeFieldId.startsWith("config_")) {
+      closeKeypad();
+    }
+  }, [isKeypadVisible, activeFieldId, closeKeypad]);
+
+  dismissKeypadRef.current = dismissConfigInputsAndKeypad;
+
+  const buildKeypadConfig = useCallback(
+    (profileKey, fieldId, value, mode = "alphanumeric") => ({
+      fieldId,
+      value,
+      onChangeText: (v) => {
+        setTicketProfile((prev) => ({
+          ...prev,
+          [profileKey]: v,
+        }));
+        updateValue(fieldId, v);
+      },
+      onEnter: dismissConfigInputsAndKeypad,
+      mode,
+    }),
+    [dismissConfigInputsAndKeypad, updateValue],
+  );
+
+  // Cerrar teclado automáticamente al abrir cualquier modal secundario (Cuenta, Vista Previa, Tamaño, Impresora)
+  useEffect(() => {
+    if (
+      previewModalVisible ||
+      cuentaModalVisible ||
+      modalPrintPaperSizeVisible ||
+      modalPrinterVisible
+    ) {
+      dismissConfigInputsAndKeypad();
+    }
+  }, [
+    previewModalVisible,
+    cuentaModalVisible,
+    modalPrintPaperSizeVisible,
+    modalPrinterVisible,
+    dismissConfigInputsAndKeypad,
+  ]);
+
+  // Animación para el modal de vista previa en pantallas pequeñas
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const previewBackdropAnim = useRef(new Animated.Value(0)).current;
+  const previewSlideAnim = useRef(new Animated.Value(-340)).current;
+
+  useEffect(() => {
+    if (previewModalVisible) {
+      setShowPreviewModal(true);
+      if (!isWeb) {
+        Animated.timing(previewBackdropAnim, {
+          toValue: 1,
+          duration: 180,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: Platform.OS !== "web",
+        }).start();
+
+        previewSlideAnim.setValue(-340);
+        Animated.timing(previewSlideAnim, {
+          toValue: 0,
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: Platform.OS !== "web",
+        }).start();
+      }
+    } else if (showPreviewModal && !isWeb) {
+      Animated.parallel([
+        Animated.timing(previewSlideAnim, {
+          toValue: -360,
+          duration: 200,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: Platform.OS !== "web",
+        }),
+        Animated.timing(previewBackdropAnim, {
+          toValue: 0,
+          duration: 180,
+          delay: 40,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: Platform.OS !== "web",
+        }),
+      ]).start(() => {
+        setShowPreviewModal(false);
+      });
+    } else {
+      setShowPreviewModal(false);
+    }
+  }, [previewModalVisible, isWeb]);
+
+  const handleClosePreview = () => {
+    if (!isWeb) {
+      Animated.parallel([
+        Animated.timing(previewSlideAnim, {
+          toValue: -360,
+          duration: 200,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: Platform.OS !== "web",
+        }),
+        Animated.timing(previewBackdropAnim, {
+          toValue: 0,
+          duration: 180,
+          delay: 40,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: Platform.OS !== "web",
+        }),
+      ]).start(() => {
+        setShowPreviewModal(false);
+        setPreviewModalVisible(false);
+      });
+    } else {
+      setShowPreviewModal(false);
+      setPreviewModalVisible(false);
     }
   };
 
@@ -333,7 +515,9 @@ export default function ConfiguracionScreen({ navigation, route }) {
         event.data.type === "htmlHeight"
       ) {
         const newHeight = parseInt(event.data.height, 10);
-        setIframeHeight((prev) => (newHeight > prev ? newHeight : prev));
+        if (newHeight > 0) {
+          setIframeHeight((prev) => (newHeight > prev ? newHeight : prev));
+        }
       }
     };
 
@@ -341,38 +525,785 @@ export default function ConfiguracionScreen({ navigation, route }) {
     return () => window.removeEventListener("message", handleMessage);
   }, []);
 
+  // Tamaño de papel normalizado ("88" heredado de versiones anteriores = 80mm)
+  const paperSize =
+    getPaperColumns(ticketProfile?.printerSize) >= 48 ? "80" : "58";
+  // Ancho imprimible: 58mm ≈ 48mm (32 col) / 80mm ≈ 72mm (48 col) → misma letra, 1.5x de ancho
+  const previewPaperWidth = paperSize === "80" ? 345 : 230;
+
+  // Migrar el valor heredado "88" al valor correcto "80"
   useEffect(() => {
-    const tiempoLimpio = {
+    if (String(ticketProfile?.printerSize ?? "") === "88") {
+      setTicketProfile((prev) => ({ ...prev, printerSize: "80" }));
+    }
+  }, [ticketProfile?.printerSize, setTicketProfile]);
+
+  // Vista previa: simula el papel térmico con exactamente las mismas líneas,
+  // columnas (32 en 58mm / 48 en 80mm) y estilos que se envían a la impresora.
+  useEffect(() => {
+    const now = new Date();
+    const sampleTicket = {
       id: 0,
-      numbers: [
-        { monto: "200000", numero: "34" },
-        { monto: "50800", numero: "38" },
-        { monto: "8400", numero: "32" },
-        { monto: 1100, numero: "74", reventado: true, montoReventado: 600 },
-        { monto: "200", numero: "99" },
-        { monto: "200", numero: "55" },
-        { monto: "200", numero: "44" },
-      ],
+      code: "000000",
       clientName: "Nombre Cliente",
-      drawDate: new Date(),
+      createdAt: now.toISOString(),
+      draw: { id: 1, label: "7:00 PM" },
+      lines: [
+        { drawId: 1, betType: "EXACTO", selection: "34", amount: 200000 },
+        { drawId: 1, betType: "EXACTO", selection: "38", amount: 50800 },
+        { drawId: 1, betType: "EXACTO", selection: "32", amount: 8400 },
+        {
+          drawId: 1,
+          betType: "EXACTO",
+          selection: "74",
+          amount: 1100,
+          reventadosAmount: 600,
+        },
+        { drawId: 1, betType: "EXACTO", selection: "99", amount: 200 },
+        { drawId: 1, betType: "EXACTO", selection: "55", amount: 200 },
+        { drawId: 1, betType: "EXACTO", selection: "44", amount: 200 },
+      ],
+      totals: { amount: 261500 },
     };
-    const mSorteo = {
+    const sampleSorteo = {
       id: 0,
-      name: "TICA 7:00 PM",
+      name: "TICA",
+      gameType: "TIEMPOS_V2",
+      useReventado: true,
     };
 
-    let result = tiempoLimpio;
-    const compartir = async () => {
-      const htmlGenerado = await generateHTML(
-        result,
-        mSorteo,
-        userData,
-        ticketProfile,
+    const model = buildTicketViewModelV2(
+      sampleTicket,
+      sampleSorteo,
+      userData,
+      ticketProfile,
+      false,
+    );
+    setIframeHeight(100);
+    setWebviewHeight(100);
+    setHtml(renderEscPosPreviewHTML(model, { printerSize: paperSize }));
+  }, [ticketProfile, paperSize]);
+
+  const headerTextColor = useMemo(
+    () => (theme?.isDarkSecondary ? "#ffffff" : "#334155"),
+    [theme?.isDarkSecondary],
+  );
+
+  const renderTicketPreviewContent = () => {
+    if (!html) {
+      return (
+        <View style={styles.emptyPreviewContainer}>
+          <MaterialIcons name="receipt-long" size={38} color="#CBD5E1" />
+          <Text style={styles.emptyPreviewTitle}>Generando vista previa</Text>
+        </View>
       );
-      setHtml(htmlGenerado);
-    };
-    compartir();
-  }, [ticketProfile]);
+    }
+
+    return (
+      <ScrollView
+        style={{ flex: 1, width: "100%" }}
+        contentContainerStyle={styles.previewScrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          collapsable={false}
+          style={[styles.ticketPaperBox, { width: previewPaperWidth }]}
+        >
+          {Platform.OS === "web" ? (
+            <iframe
+              ref={iframeRef}
+              srcDoc={`
+                <!DOCTYPE html>
+                <html>
+                  <head>
+                    <meta name="viewport", initial-scale=1.0">
+                    <style>
+                      html { margin: 0; padding: 0; overflow: hidden; box-sizing: border-box; width: 100%; height: auto; }
+                      body { width: 100%; margin: 0px; padding: 0px; box-sizing: border-box; }
+                    </style>
+                    <script>
+                      function sendHeight() {
+                        const height = document.documentElement.scrollHeight;
+                        window.parent.postMessage({ type: "htmlHeight", height }, "*");
+                      }
+                      window.addEventListener("load", () => {
+                        sendHeight();
+                        setTimeout(sendHeight, 100);
+                        setTimeout(sendHeight, 300);
+                      });
+                      window.addEventListener("DOMContentLoaded", () => {
+                        const body = document.body;
+                        if (body) {
+                          const observer = new ResizeObserver(sendHeight);
+                          observer.observe(body);
+                        }
+                      });
+                    </script>
+                  </head>
+                  <body>
+                    <div class="wrapper">
+                      ${html}
+                    </div>
+                  </body>
+                </html>
+              `}
+              style={{
+                width: "100%",
+                height: iframeHeight,
+                border: "none",
+                display: "block",
+              }}
+              sandbox="allow-scripts allow-same-origin allow-modals"
+            />
+          ) : (
+            <WebView
+              key={`preview-${paperSize}`}
+              originWhitelist={["*"]}
+              source={{ html }}
+              scalesPageToFit={false}
+              onMessage={(event) => {
+                const h = parseInt(event.nativeEvent.data, 10);
+                if (h) setWebviewHeight(h);
+              }}
+              injectedJavaScript={`
+                const meta = document.createElement('meta');
+                meta.setAttribute('name', 'viewport');
+                meta.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+                document.head.appendChild(meta);
+                document.body.style.margin = '0';
+                document.body.style.overflow = 'auto';
+                document.documentElement.style.overflow = 'auto';
+                setTimeout(() => {
+                  const height = document.body.scrollHeight;
+                  window.ReactNativeWebView.postMessage(height.toString());
+                }, 200);
+                true;
+              `}
+              style={{
+                width: "100%",
+                height: webviewHeight || 300,
+                backgroundColor: "white",
+              }}
+            />
+          )}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  const configCardsContent = (
+    <>
+      {/* SECCIÓN 1: Datos del Ticket */}
+      <View style={styles.formCard}>
+        <View style={styles.fieldGroup}>
+          <View style={styles.inputWithKeypadRow}>
+            <TextInput
+              ref={ticketTitleRef}
+              placeholder="Nombre Tiempos"
+              placeholderTextColor="#94A3B8"
+              showSoftInputOnFocus={false}
+              inputMode="none"
+              style={[styles.textInputFieldEmbedded, { flex: 1 }]}
+              value={ticketProfile?.ticketTitle || ""}
+              onChangeText={(text) => {
+                setTicketProfile((prev) => ({
+                  ...prev,
+                  ticketTitle: text,
+                }));
+                updateValue("config_ticketTitle", text);
+              }}
+              onPressIn={() => {
+                if (!isWeb) {
+                  openKeypad(
+                    buildKeypadConfig(
+                      "ticketTitle",
+                      "config_ticketTitle",
+                      ticketProfile?.ticketTitle || "",
+                      "alphanumeric",
+                    ),
+                  );
+                }
+              }}
+              onFocus={() => {
+                if (!isWeb || isKeypadVisible) {
+                  openKeypad(
+                    buildKeypadConfig(
+                      "ticketTitle",
+                      "config_ticketTitle",
+                      ticketProfile?.ticketTitle || "",
+                      "alphanumeric",
+                    ),
+                  );
+                }
+              }}
+            />
+            {isWeb && (
+              <TouchableOpacity
+                style={[
+                  styles.keypadToggleBtn,
+                  isKeypadVisible &&
+                    activeFieldId === "config_ticketTitle" &&
+                    styles.keypadToggleBtnActive,
+                ]}
+                onPress={() =>
+                  toggleKeypad(
+                    buildKeypadConfig(
+                      "ticketTitle",
+                      "config_ticketTitle",
+                      ticketProfile?.ticketTitle || "",
+                      "alphanumeric",
+                    ),
+                  )
+                }
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityLabel="Mostrar teclado alfanumérico"
+              >
+                <MaterialIcons
+                  name="keyboard"
+                  size={18}
+                  color={
+                    isKeypadVisible && activeFieldId === "config_ticketTitle"
+                      ? theme.primary
+                      : "#64748B"
+                  }
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.formRow}>
+          <View style={[styles.fieldGroup, { flex: 1 }]}>
+            <View style={styles.inputWithKeypadRow}>
+              <TextInput
+                ref={sellerNameRef}
+                placeholder="Nombre Vendedor"
+                placeholderTextColor="#94A3B8"
+                showSoftInputOnFocus={false}
+              inputMode="none"
+                style={[styles.textInputFieldEmbedded, { flex: 1 }]}
+                value={ticketProfile?.sellerName || ""}
+                onChangeText={(text) => {
+                  setTicketProfile((prev) => ({
+                    ...prev,
+                    sellerName: text,
+                  }));
+                  updateValue("config_sellerName", text);
+                }}
+                onPressIn={() => {
+                  if (!isWeb) {
+                    openKeypad(
+                      buildKeypadConfig(
+                        "sellerName",
+                        "config_sellerName",
+                        ticketProfile?.sellerName || "",
+                        "alphanumeric",
+                      ),
+                    );
+                  }
+                }}
+                onFocus={() => {
+                  if (!isWeb || isKeypadVisible) {
+                    openKeypad(
+                      buildKeypadConfig(
+                        "sellerName",
+                        "config_sellerName",
+                        ticketProfile?.sellerName || "",
+                        "alphanumeric",
+                      ),
+                    );
+                  }
+                }}
+              />
+              {isWeb && (
+                <TouchableOpacity
+                  style={[
+                    styles.keypadToggleBtn,
+                    isKeypadVisible &&
+                      activeFieldId === "config_sellerName" &&
+                      styles.keypadToggleBtnActive,
+                  ]}
+                  onPress={() =>
+                    toggleKeypad(
+                      buildKeypadConfig(
+                        "sellerName",
+                        "config_sellerName",
+                        ticketProfile?.sellerName || "",
+                        "alphanumeric",
+                      ),
+                    )
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessibilityLabel="Mostrar teclado alfanumérico"
+                >
+                  <MaterialIcons
+                    name="keyboard"
+                    size={18}
+                    color={
+                      isKeypadVisible && activeFieldId === "config_sellerName"
+                        ? theme.primary
+                        : "#64748B"
+                    }
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          <View style={[styles.fieldGroup, { flex: 1 }]}>
+            <View style={styles.inputWithKeypadRow}>
+              <TextInput
+                ref={phoneNumberRef}
+                placeholder="Teléfono"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+                showSoftInputOnFocus={false}
+              inputMode="none"
+                style={[styles.textInputFieldEmbedded, { flex: 1 }]}
+                value={ticketProfile?.phoneNumber || ""}
+                onChangeText={(text) => {
+                  setTicketProfile((prev) => ({
+                    ...prev,
+                    phoneNumber: text,
+                  }));
+                  updateValue("config_phoneNumber", text);
+                }}
+                onPressIn={() => {
+                  if (!isWeb) {
+                    openKeypad(
+                      buildKeypadConfig(
+                        "phoneNumber",
+                        "config_phoneNumber",
+                        ticketProfile?.phoneNumber || "",
+                        "numeric",
+                      ),
+                    );
+                  }
+                }}
+                onFocus={() => {
+                  if (!isWeb || isKeypadVisible) {
+                    openKeypad(
+                      buildKeypadConfig(
+                        "phoneNumber",
+                        "config_phoneNumber",
+                        ticketProfile?.phoneNumber || "",
+                        "numeric",
+                      ),
+                    );
+                  }
+                }}
+              />
+              {isWeb && (
+                <TouchableOpacity
+                  style={[
+                    styles.keypadToggleBtn,
+                    isKeypadVisible &&
+                      activeFieldId === "config_phoneNumber" &&
+                      styles.keypadToggleBtnActive,
+                  ]}
+                  onPress={() =>
+                    toggleKeypad(
+                      buildKeypadConfig(
+                        "phoneNumber",
+                        "config_phoneNumber",
+                        ticketProfile?.phoneNumber || "",
+                        "numeric",
+                      ),
+                    )
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessibilityLabel="Mostrar teclado numérico"
+                >
+                  <MaterialIcons
+                    name="keyboard"
+                    size={18}
+                    color={
+                      isKeypadVisible && activeFieldId === "config_phoneNumber"
+                        ? theme.primary
+                        : "#64748B"
+                    }
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+
+        <View style={[styles.fieldGroup, { marginBottom: 0 }]}>
+          <View style={styles.multilineWithKeypadWrapper}>
+            <TextInput
+              ref={ticketFooterRef}
+              placeholder="Pie de Tiempo"
+              placeholderTextColor="#94A3B8"
+              value={ticketProfile?.ticketFooter || ""}
+              multiline={true}
+              numberOfLines={3}
+              showSoftInputOnFocus={false}
+              inputMode="none"
+              onChangeText={(text) => {
+                setTicketProfile((prev) => ({
+                  ...prev,
+                  ticketFooter: text,
+                }));
+                updateValue("config_ticketFooter", text);
+              }}
+              onPressIn={() => {
+                if (!isWeb) {
+                  openKeypad(
+                    buildKeypadConfig(
+                      "ticketFooter",
+                      "config_ticketFooter",
+                      ticketProfile?.ticketFooter || "",
+                      "alphanumeric",
+                    ),
+                  );
+                }
+              }}
+              onFocus={() => {
+                if (!isWeb || isKeypadVisible) {
+                  openKeypad(
+                    buildKeypadConfig(
+                      "ticketFooter",
+                      "config_ticketFooter",
+                      ticketProfile?.ticketFooter || "",
+                      "alphanumeric",
+                    ),
+                  );
+                }
+              }}
+              style={[styles.multilineInputField, isWeb && { paddingRight: 36 }]}
+            />
+            {isWeb && (
+              <TouchableOpacity
+                style={[
+                  styles.keypadToggleBtn,
+                  styles.multilineKeypadToggleBtn,
+                  isKeypadVisible &&
+                    activeFieldId === "config_ticketFooter" &&
+                    styles.keypadToggleBtnActive,
+                ]}
+                onPress={() =>
+                  toggleKeypad(
+                    buildKeypadConfig(
+                      "ticketFooter",
+                      "config_ticketFooter",
+                      ticketProfile?.ticketFooter || "",
+                      "alphanumeric",
+                    ),
+                  )
+                }
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityLabel="Mostrar teclado alfanumérico"
+              >
+                <MaterialIcons
+                  name="keyboard"
+                  size={18}
+                  color={
+                    isKeypadVisible && activeFieldId === "config_ticketFooter"
+                      ? theme.primary
+                      : "#64748B"
+                  }
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </View>
+
+      {/* SECCIÓN 2: Impresión y Vista Previa (en móvil) */}
+      <View style={styles.entryCard}>
+        <View style={styles.fieldGroup}>
+          <Pressable
+            style={styles.selectorDropdown}
+            onPress={() => {
+              dismissConfigInputsAndKeypad();
+              setModalPrintPaperSizeVisible(true);
+            }}
+          >
+            <View style={{ flex: 1, justifyContent: "center" }}>
+              <Text
+                style={[
+                  styles.selectorValue,
+                  !ticketProfile?.printerSize && { color: "#94A3B8" },
+                ]}
+                numberOfLines={1}
+              >
+                {ticketProfile?.printerSize
+                  ? `${paperSize} mm`
+                  : "Tamaño de impresión"}
+              </Text>
+            </View>
+            <MaterialIcons
+              name="arrow-drop-down"
+              size={24}
+              color="#64748B"
+            />
+          </Pressable>
+        </View>
+
+        {Platform.OS !== "web" && (
+          <>
+            <Pressable
+              style={styles.switchItemRow}
+              onPress={() => {
+                dismissConfigInputsAndKeypad();
+                const nextVal = !innerPrinter;
+                setInnerPrinter(nextVal);
+                setTicketProfile((prev) => ({
+                  ...prev,
+                  lastPrinterMacAddress: nextVal ? "00:11:22:33:44:55" : "",
+                }));
+              }}
+            >
+              <Text style={styles.switchLabel}>Impresora interna</Text>
+              <Switch
+                value={innerPrinter}
+                trackColor={{ false: "#CBD5E1", true: theme.primary }}
+                thumbColor={innerPrinter ? "#fff" : "#f4f3f4"}
+                onValueChange={(val) => {
+                  dismissConfigInputsAndKeypad();
+                  setInnerPrinter(val);
+                  if (val) {
+                    setTicketProfile((prev) => ({
+                      ...prev,
+                      lastPrinterMacAddress: "00:11:22:33:44:55",
+                    }));
+                  } else {
+                    setTicketProfile((prev) => ({
+                      ...prev,
+                      lastPrinterMacAddress: "",
+                    }));
+                  }
+                }}
+              />
+            </Pressable>
+
+            <View style={[styles.fieldGroup, { marginTop: 8 }]}>
+              <View style={styles.printerSearchRow}>
+                <TextInput
+                  ref={printerMacRef}
+                  showSoftInputOnFocus={false}
+              inputMode="none"
+                  style={[
+                    styles.textInputField,
+                    { flex: 1 },
+                    innerPrinter && styles.inputDisabled,
+                  ]}
+                  placeholder="Seleccione una impresora"
+                  placeholderTextColor="#94A3B8"
+                  value={printerValue}
+                  editable={!innerPrinter}
+                  onPressIn={() => {
+                    if (!innerPrinter) {
+                      openKeypad(
+                        buildKeypadConfig(
+                          "lastPrinterMacAddress",
+                          "config_printerMac",
+                          printerValue,
+                          "alphanumeric",
+                        ),
+                      );
+                    }
+                  }}
+                  onFocus={() => {
+                    if (!innerPrinter) {
+                      openKeypad(
+                        buildKeypadConfig(
+                          "lastPrinterMacAddress",
+                          "config_printerMac",
+                          printerValue,
+                          "alphanumeric",
+                        ),
+                      );
+                    }
+                  }}
+                  onChangeText={(text) => {
+                    setTicketProfile((prev) => ({
+                      ...prev,
+                      lastPrinterMacAddress: text,
+                    }));
+                    updateValue("config_printerMac", text);
+                  }}
+                />
+                <TouchableOpacity
+                  style={[
+                    styles.searchPrinterBtn,
+                    innerPrinter && styles.inputDisabled,
+                  ]}
+                  onPress={() => {
+                    dismissConfigInputsAndKeypad();
+                    if (!innerPrinter) setModalPrinterVisible(true);
+                  }}
+                  disabled={innerPrinter}
+                >
+                  <MaterialIcons
+                    name="search"
+                    size={20}
+                    color="#475569"
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </>
+        )}
+
+        <Pressable
+          style={[
+            styles.switchItemRow,
+            isWeb && { borderBottomWidth: 0, paddingBottom: 2 },
+          ]}
+          onPress={() => {
+            dismissConfigInputsAndKeypad();
+            setTicketProfile((prev) => ({
+              ...prev,
+              printBarCode: !prev?.printBarCode,
+            }));
+          }}
+        >
+          <Text style={styles.switchLabel}>
+            Imprimir código de barras
+          </Text>
+          <Switch
+            value={Boolean(ticketProfile?.printBarCode)}
+            trackColor={{ false: "#CBD5E1", true: theme.primary }}
+            thumbColor={ticketProfile?.printBarCode ? "#fff" : "#f4f3f4"}
+            onValueChange={(val) => {
+              dismissConfigInputsAndKeypad();
+              setTicketProfile((prev) => ({
+                ...prev,
+                printBarCode: val,
+              }));
+            }}
+          />
+        </Pressable>
+
+        {!isWeb && (
+          <View style={styles.actionBtnRow}>
+            <TouchableOpacity
+              style={styles.actionChipBtn}
+              onPress={() => {
+                dismissConfigInputsAndKeypad();
+                setPreviewModalVisible(true);
+              }}
+              activeOpacity={0.75}
+            >
+              <MaterialIcons name="receipt-long" size={18} color="#334155" />
+              <Text style={styles.actionChipBtnText}>
+                Vista Previa del ticket
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* SECCIÓN 3: Preferencia de Teclado, Tour y Acceso a Cuenta */}
+      <Pressable
+        style={styles.entryCard}
+        onPress={dismissConfigInputsAndKeypad}
+      >
+        <View style={styles.keypadPrefBlock}>
+          <Text style={styles.keypadPrefLabel}>
+            Teclado por defecto en montos
+          </Text>
+          <View style={styles.keypadModeSegmentRow}>
+            {[
+              { key: "numeric", label: "Numérico (0-9)", icon: "dialpad" },
+              { key: "amounts", label: "Montos (₡)", badgeText: "₡" },
+            ].map((opt) => {
+              const selected = defaultAmountKeypadMode === opt.key;
+              return (
+                <View
+                  key={opt.key}
+                  ref={
+                    opt.key === "numeric"
+                      ? numericDefaultBtnRef
+                      : amountsDefaultBtnRef
+                  }
+                  collapsable={false}
+                  style={{ flex: 1, flexDirection: "row" }}
+                >
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      dismissConfigInputsAndKeypad();
+                      setDefaultAmountKeypadMode(opt.key);
+                    }}
+                    style={[
+                      styles.keypadModeOptionBtn,
+                      selected && {
+                        backgroundColor: theme.primary,
+                        borderColor: theme.primary,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                  >
+                    {opt.icon ? (
+                      <MaterialIcons
+                        name={opt.icon}
+                        size={16}
+                        color={selected ? "#FFFFFF" : "#475569"}
+                      />
+                    ) : (
+                      <Text
+                        style={[
+                          styles.keypadModeBadgeText,
+                          selected && { color: "#FFFFFF" },
+                        ]}
+                      >
+                        {opt.badgeText}
+                      </Text>
+                    )}
+                    <Text
+                      style={[
+                        styles.keypadModeOptionText,
+                        selected && { color: "#FFFFFF" },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        <Pressable
+          style={styles.switchItemRow}
+          onPress={() => {
+            dismissConfigInputsAndKeypad();
+            handleToggleTour(!isTourActive);
+          }}
+        >
+          <Text style={styles.switchLabel}>Activar Tour</Text>
+          <Switch
+            value={isTourActive}
+            trackColor={{ false: "#CBD5E1", true: theme.primary }}
+            thumbColor={isTourActive ? "#fff" : "#f4f3f4"}
+            onValueChange={(val) => {
+              dismissConfigInputsAndKeypad();
+              handleToggleTour(val);
+            }}
+          />
+        </Pressable>
+
+        <View style={styles.actionBtnRow}>
+          <TouchableOpacity
+            style={styles.actionChipBtn}
+            onPress={() => {
+              dismissConfigInputsAndKeypad();
+              setCuentaModalVisible(true);
+            }}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons name="manage-accounts" size={18} color="#334155" />
+            <Text style={styles.actionChipBtnText}>Cuenta</Text>
+          </TouchableOpacity>
+        </View>
+      </Pressable>
+    </>
+  );
 
   return (
     <View style={{ flex: 1 }}>
@@ -382,763 +1313,810 @@ export default function ConfiguracionScreen({ navigation, route }) {
         onLogout={handleLogout}
         apkVersion={apkVersion}
       />
-      {loading && (
-          <TouchableWithoutFeedback onPress={() => { }}>
-            <View
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                backgroundColor: "rgba(0,0,0,0.4)",
-                justifyContent: "center",
-                alignItems: "center",
-                zIndex: 9999, // asegurarse de que esté encima de todo
-              }}
+      <PrinterSizeSelectorModal
+        visible={modalPrintPaperSizeVisible}
+        onClose={() => setModalPrintPaperSizeVisible(false)}
+        onSelect={(size) => {
+          setTicketProfile((prev) => ({
+            ...prev,
+            printerSize: size,
+          }));
+        }}
+      />
+      <PrinterSelectorModal
+        visible={modalPrinterVisible}
+        onClose={() => setModalPrinterVisible(false)}
+        onSelect={(printer) => {
+          setTicketProfile((prev) => ({
+            ...prev,
+            lastPrinterMacAddress: printer.id,
+          }));
+        }}
+      />
+
+      {/* Modal de Vista Previa del Ticket (Pantallas Pequeñas) */}
+      {showPreviewModal && (
+        <Modal
+          visible={showPreviewModal}
+          transparent={true}
+          animationType="none"
+          onRequestClose={handleClosePreview}
+        >
+          <View style={styles.previewModalOverlay}>
+            <Animated.View
+              style={[
+                styles.previewBackdrop,
+                { opacity: previewBackdropAnim },
+              ]}
             >
-              <ActivityIndicator size="large" color="#fff" />
-            </View>
-          </TouchableWithoutFeedback>
-        )}
-        {/* Tu contenido de pantalla */}
-        <>
-          <View style={styles.container}>
-            {/* Formulario y Lista */}
-
-            <ScrollView style={{ flex: 1 }}>
-              <View
-                style={[styles.formAndListContainer, isWeb && styles.webLayout]}
-              >
-                {/* Formulario */}
-                <View
-                  style={[
-                    styles.formContainer,
-                    isWeb && styles.webFormContainer,
-                  ]}
-                >
-                  <TextInput
-                    placeholder="Nombre Tiempos"
-                    style={styles.input}
-                    value={ticketProfile?.ticketTitle}
-                    onChangeText={(text) =>
-                      setTicketProfile((prev) => ({
-                        ...prev,
-                        ticketTitle: text,
-                      }))
-                    }
-                  />
-                  <TextInput
-                    placeholder="Nombre Vendedor"
-                    style={styles.input}
-                    value={ticketProfile?.sellerName}
-                    onChangeText={(text) =>
-                      setTicketProfile((prev) => ({
-                        ...prev,
-                        sellerName: text,
-                      }))
-                    }
-                  />
-
-                  <TextInput
-                    placeholder="Teléfono"
-                    style={styles.input}
-                    value={ticketProfile?.phoneNumber}
-                    onChangeText={(text) =>
-                      setTicketProfile((prev) => ({
-                        ...prev,
-                        phoneNumber: text,
-                      }))
-                    }
-                  />
-
-                  <TextInput
-                    placeholder="Pie de Tiempo"
-                    defaultValue={ticketProfile?.ticketFooter}
-                    multiline={true} // <-- habilita multilinea
-                    numberOfLines={4}
-                    onChangeText={(text) =>
-                      setTicketProfile((prev) => ({
-                        ...prev,
-                        ticketFooter: text,
-                      }))
-                    }
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={handleClosePreview}
+              />
+            </Animated.View>
+            <Animated.View
+              style={[
+                styles.previewModalCard,
+                {
+                  height: Math.min(height * 0.8, 560),
+                  transform: [{ translateY: previewSlideAnim }],
+                },
+              ]}
+            >
+              <View style={styles.previewModalHeader}>
+                <View style={styles.headerLeft}>
+                  <View
                     style={[
-                      styles.input,
-                      {
-                        marginTop: 15,
-                        textAlign: "center",
-                        height: 100, // altura inicial en píxeles
-                        maxHeight: 350, // altura máxima que puede crecer
-                        textAlignVertical: "top", // para que el texto inicie en la parte superior (Android)
-                      },
+                      styles.iconCircle,
+                      { backgroundColor: `${theme.primary}18` },
                     ]}
-                  />
-
-                  <Pressable
-                    style={styles.inputSmall}
-                    onPress={() => setModalPrintPaperSizeVisible(true)}
                   >
-                    <Text
-                      style={{
-                        color: ticketProfile?.printerSize ? "#000" : "#aaa",
-                      }}
-                    >
-                      {ticketProfile?.printerSize
-                        ? ticketProfile.printerSize
-                        : "Tamaño impresión"}
-                    </Text>
-                  </Pressable>
-                  <PrinterSizeSelectorModal
-                    visible={modalPrintPaperSizeVisible}
-                    onClose={() => setModalPrintPaperSizeVisible(false)}
-                    onSelect={(size) => {
-                      setTicketProfile((prev) => ({
-                        ...prev,
-                        printerSize: size,
-                      }));
-                    }}
-                  />
-                  {/* {Platform.OS !== "web" && (
-                    <Pressable
-                      style={styles.inputSmall}
-                      onPress={() => setModalPrinterVisible(true)}
-                      editable={false}
-                    >
-                      <Text style={{ color: sorteoNombre ? "#000" : "#aaa" }}>
-                        {ticketProfile?.lastPrinterMacAddress
-                          ? ticketProfile.lastPrinterMacAddress
-                          : "Seleccione una impresora"}
-                      </Text>
-                    </Pressable>
-                  )}
-                  <PrinterSelectorModal
-                    visible={modalPrinterVisible}
-                    onClose={() => setModalPrinterVisible(false)}
-                    onSelect={(printer) => {
-                      setTicketProfile((prev) => ({
-                        ...prev,
-                        lastPrinterMacAddress: printer.id,
-                      }));
-                    }}
-                  /> */}
-
-                  <>
-                    {Platform.OS !== "web" && (
-                      <View>
-                        {/* Switch Inner Printer */}
-                        <View style={styles.switchGroup}>
-                          <View style={styles.switchRow}>
-                            <Text style={styles.switchLabel}>
-                              Impresora interna
-                            </Text>
-                            <Switch
-                              value={innerPrinter}
-                              trackColor={{ false: "#ccc", true: theme.primary }}
-                              thumbColor={innerPrinter ? "#fff" : "#f4f3f4"}
-                              onValueChange={(val) => {
-                                setInnerPrinter(val);
-                                if (val) {
-                                  // asignar valor fijo
-                                  setTicketProfile((prev) => ({
-                                    ...prev,
-                                    lastPrinterMacAddress: "00:11:22:33:44:55",
-                                  }));
-                                } else {
-                                  // limpiar si se apaga
-                                  setTicketProfile((prev) => ({
-                                    ...prev,
-                                    lastPrinterMacAddress: "",
-                                  }));
-                                }
-                              }}
-                            />
-                          </View>
-                        </View>
-
-                        {/* Input con lupa */}
-                        <View style={styles.inputContainer}>
-                          <TextInput
-                            style={styles.inputSmall}
-                            placeholder="Seleccione una impresora"
-                            value={printerValue}
-                            editable={!innerPrinter}
-                            onChangeText={(text) =>
-                              setTicketProfile((prev) => ({
-                                ...prev,
-                                lastPrinterMacAddress: text,
-                              }))
-                            }
-                          />
-                          <TouchableOpacity
-                            style={styles.iconButton}
-                            onPress={() =>
-                              !innerPrinter && setModalPrinterVisible(true)
-                            }
-                            disabled={innerPrinter}
-                          // style={({ pressed }) => [
-                          //   styles.iconContainer,
-                          //   pressed && { opacity: 0.5 },
-                          // ]}
-                          >
-                            <MaterialIcons
-                              name="search"
-                              size={20}
-                              //color={innerPrinter ? "#ccc" : "#000"}
-                              color="gray"
-                            />
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    )}
-
-                    {/* Modal selector */}
-                    <PrinterSelectorModal
-                      visible={modalPrinterVisible}
-                      onClose={() => setModalPrinterVisible(false)}
-                      onSelect={(printer) => {
-                        setTicketProfile((prev) => ({
-                          ...prev,
-                          lastPrinterMacAddress: printer.id,
-                        }));
-                      }}
+                    <MaterialIcons
+                      name="receipt-long"
+                      size={19}
+                      color={theme.primary}
                     />
-                  </>
-
-                  <View style={styles.switchGroup}>
-                    <Pressable
-                      style={styles.switchRow}
-                      onPress={() =>
-                        setTicketProfile((prev) => ({
-                          ...prev,
-                          printBarCode: !prev?.printBarCode,
-                        }))
-                      }
-                    >
-                      <Text style={styles.switchLabel}>
-                        Imprimir código de barras
-                      </Text>
-                      <Switch
-                        value={ticketProfile?.printBarCode}
-                        trackColor={{ false: "#ccc", true: theme.primary }}
-                        thumbColor={ticketProfile?.printBarCode ? "#fff" : "#f4f3f4"}
-                        onValueChange={(val) =>
-                          setTicketProfile((prev) => ({
-                            ...prev,
-                            printBarCode: val,
-                          }))
-                        }
-                      />
-                    </Pressable>
+                  </View>
+                  <Text style={styles.previewModalTitle}>
+                    VISTA PREVIA
+                  </Text>
+                  <View style={styles.tableCountBadge}>
+                    <Text style={styles.tableCountText}>
+                      {paperSize} mm
+                    </Text>
                   </View>
                 </View>
 
-                {/* Lista */}
-                {html && isLandscape && (
-                  <View
-                    style={[styles.listContainer, !isWeb && { marginTop: 0 }]}
-                  >
-                    <View
-                      style={{
-                        maxHeight: height * 0.8, // Límite del 80% altura real
-                        width: "100%",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <ScrollView
-                        style={{
-                          width: "100%",
-                          backgroundColor: "white",
-                          //borderWidth: 1,
-                          //borderColor: "#ccc",
-                        }}
-                        contentContainerStyle={{
-                          alignItems: "center",
-                          paddingVertical: 8,
-                        }}
-                      >
-                        <View
-                          collapsable={false}
-                          style={{
-                            width: 225,
-                            borderWidth: 1,
-                            borderColor: "#ccc",
-                            overflow: "hidden", // 👈 evitar scroll innecesario
-                          }}
-                        >
-                          {Platform.OS === "web" ? (
-                            <iframe
-                              ref={iframeRef}
-                              srcDoc={`
-                                         <!DOCTYPE html>
-                                         <html>
-                                           <head>
-                                             <meta name="viewport", initial-scale=1.0">
-                                             <style>
-                                              html { margin: 0; padding: 0; overflow: hidden; box-sizing: border-box; width: 100%; height: auto; }
-                                               body { width:59mm; margin-left: 0px; padding: 0px; box-sizing: border-box; }
-                                               .wrapper {
-                                                 // margin-left: 5px;
-                                                 //justify-content: "center"
-                                                 //width: 60mm;
-                                                 }
-                                             </style>
-                                             <script>
-                                               function sendHeight() {
-                                                 const height = document.documentElement.scrollHeight;
-                                                 window.parent.postMessage({ type: "htmlHeight", height }, "*");
-                                               }
-                                       
-                                               window.addEventListener("load", () => {
-                                                 sendHeight();
-                                                 // Retry a couple of times in case fonts/layouts shift content
-                                                 setTimeout(sendHeight, 100);
-                                                 setTimeout(sendHeight, 300);                              
-                   
-                                               });
-                                       
-                                               // Optional: observe height changes dynamically
-                                                window.addEventListener("DOMContentLoaded", () => {
-                                                 const body = document.body;
-                                                 if (body) {
-                                                   const observer = new ResizeObserver(sendHeight);
-                                                   observer.observe(body);
-                                                 }
-                                               });
-                   
-                   
-                                             </script>
-                                           </head>
-                                           <body>
-                                             <div class="wrapper">
-                                               ${html}
-                                             </div>
-                                            </body>
-                                         </html>
-                                       `}
-                              style={{
-                                width: "100%",
-                                //width: 240,
-                                height: iframeHeight,
-                                border: "none",
-                                display: "block",
-                              }}
-                              sandbox="allow-scripts allow-same-origin allow-modals"
-                            />
-                          ) : (
-                            <>
-                              <WebView
-                                originWhitelist={["*"]}
-                                source={{ html }}
-                                scalesPageToFit={false}
-                                onMessage={(event) => {
-                                  const height = parseInt(
-                                    event.nativeEvent.data,
-                                    10,
-                                  );
-                                  setWebviewHeight(height);
-                                }}
-                                injectedJavaScript={`
-                                        const meta = document.createElement('meta');
-                                        meta.setAttribute('name', 'viewport');
-                                        meta.setAttribute('content', 'width=245, initial-scale=1, maximum-scale=1, user-scalable=no');
-                                        document.head.appendChild(meta);
-                                        document.body.style.margin = '0';
-                                        document.body.style.overflow = 'auto';
-                                        document.documentElement.style.overflow = 'auto';
-                    
-                                        setTimeout(() => {
-                                          const height = document.body.scrollHeight;
-                                          window.ReactNativeWebView.postMessage(height.toString());
-                                        }, 200);
-                                        true;
-                                      `}
-                                style={{
-                                  width: "100%",
-                                  height: webviewHeight || 300,
-                                  backgroundColor: "white",
-                                  //marginLeft: 8,
-                                }}
-                              />
-                            </>
-                          )}
-                        </View>
-                      </ScrollView>
-                    </View>
-
-                    {/* {isWeb && Platform.OS === "web" ? (
-                      <View
-                        collapsable={false}
-                        style={{
-                          width: "100%",
-                          backgroundColor: "white",
-                          // borderWidth: 1,
-                          // borderColor: "#ccc",
-                          overflow: "hidden",
-                          alignItems: "center",
-                          justifyContent: "center", // Centra verticalmente si tiene altura fija
-                          display: "flex",
-                          ...(isWeb && Platform.OS === "web"
-                            ? {
-                                height: (iframeHeight || 300) + 20,
-                                overflow: "auto",
-                              }
-                            : {
-                                //height: webviewHeight || 300 + 20,
-                                height: "110%",
-                                overflow: "scroll",
-                              }),
-                        }}
-                      >
-                        <iframe
-                          ref={iframeRef}
-                          srcDoc={`
-                      <!DOCTYPE html>
-                      <html>
-                        <head>
-                          <meta name="viewport" content="width=62mm, initial-scale=1.0">
-                          <style>
-                            body { margin-left: 0px; padding: 0px; box-sizing: border-box; }
-                            .wrapper {
-                              margin-left: 10px;
-                              width: 58mm;
-                              }
-                          </style>
-                          <script>
-                            function sendHeight() {
-                              const height = document.documentElement.scrollHeight;
-                              window.parent.postMessage({ type: "htmlHeight", height }, "*");
-                            }
-                    
-                            window.addEventListener("load", () => {
-                              sendHeight();
-                              // Retry a couple of times in case fonts/layouts shift content
-                              setTimeout(sendHeight, 100);
-                              setTimeout(sendHeight, 300);                              
-
-                            });
-                    
-                            // Optional: observe height changes dynamically
-                             window.addEventListener("DOMContentLoaded", () => {
-                              const body = document.body;
-                              if (body) {
-                                const observer = new ResizeObserver(sendHeight);
-                                observer.observe(body);
-                              }
-                            });
-
-
-                          </script>
-                        </head>
-                        <body>
-                          <div class="wrapper">
-                            ${html}
-                          </div>
-                         </body>
-                      </html>
-                    `}
-                          style={{
-                            width: 245,
-                            height: iframeHeight,
-                            borderWidth: 1,
-                            justifyContent: "center", // Centra verticalmente si tiene altura fija
-                            display: "block",
-                            margin: "0 auto", // centrar en web puro (extra seguridad)
-                          }}
-                          sandbox="allow-scripts allow-same-origin allow-modals"
-                        />
-                      </View>
-                    ) : (
-                      <>
-                        <View
-                          style={{
-                            alignItems: "center",
-                            maxHeight: isWeb ? "75vh" : "80%", // limita el diálogo si es muy alto
-                            overflow: "auto",
-                            //maxHeight: 800,
-                          }}
-                        >
-                          <View
-                            //ref={ticketRef}
-                            collapsable={false}
-                            style={{
-                              width: 230,
-                              backgroundColor: "white",
-                              borderWidth: 1,
-                              borderColor: "#ccc",
-                              overflow: "hidden",
-                              ...(Platform.OS === "web"
-                                ? {
-                                    //height: (iframeHeight || 300) + 20,
-                                    height: "100%",
-                                    overflow: "auto",
-                                  }
-                                : {
-                                    //height: webviewHeight || 300 + 20,
-                                    height: "85%",
-                                    overflow: "scroll",
-                                  }),
-                            }}
-                          >
-                            <WebView
-                              originWhitelist={["*"]}
-                              source={{ html }}
-                              scalesPageToFit={false}
-                              onMessage={(event) => {
-                                const height = parseInt(
-                                  event.nativeEvent.data,
-                                  10,
-                                );
-                                setWebviewHeight(height);
-                              }}
-                              injectedJavaScript={`
-                                         const meta = document.createElement('meta');
-                                         meta.setAttribute('name', 'viewport');
-                                         meta.setAttribute('content', 'width=245, initial-scale=1, maximum-scale=1, user-scalable=no');
-                                         document.head.appendChild(meta);
-                                         document.body.style.margin = '0';
-                                         document.body.style.overflow = 'auto';
-                                         document.documentElement.style.overflow = 'auto';
-                     
-                                         setTimeout(() => {
-                                           const height = document.body.scrollHeight;
-                                           window.ReactNativeWebView.postMessage(height.toString());
-                                         }, 100);
-                                         true;
-                                       `}
-                              style={{
-                                width: "240px",
-                                height: webviewHeight || 300,
-                                backgroundColor: "white",
-                                //marginLeft: 8,
-                              }}
-                            />
-                          </View>
-                        </View>
-                      </>
-                    )} */}
-                  </View>
-                )}
+                <TouchableOpacity
+                  onPress={handleClosePreview}
+                  style={styles.closeButton}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Cerrar modal"
+                >
+                  <MaterialIcons name="close" size={18} color="#64748B" />
+                </TouchableOpacity>
               </View>
-            </ScrollView>
 
-            {/* app version */}
-            <View style={styles.totalBar}>
-              <Text style={styles.totalText}>APP VERSION: </Text>
-              <Text style={styles.totalValue}>{apkVersion}</Text>
+              <View style={styles.previewModalBody}>
+                {renderTicketPreviewContent()}
+              </View>
+
+              <View style={styles.handleBar} />
+            </Animated.View>
+          </View>
+        </Modal>
+      )}
+
+      <ShowcaseSpotlight
+        visible={cuentaSpotlightVisible}
+        targetRef={cuentaButtonRef}
+        usePortal={true}
+        theme={theme}
+        badgeText="ACCESO RÁPIDO"
+        title="¡Acceso a tu Cuenta!"
+        description="Toca tu avatar aquí para ver tus datos de vendedor, cambiar de tema o cerrar sesión directamente."
+        primaryButtonText="¡Entendido!"
+        secondaryButtonText="Abrir Cuenta"
+        onPrimaryAction={handleFinishConfigShowcase}
+        onSecondaryAction={handleOpenCuentaFromConfigShowcase}
+        onTargetPress={handleOpenCuentaFromConfigShowcase}
+        onDismiss={handleFinishConfigShowcase}
+      />
+
+      <ShowcaseSpotlight
+        visible={keypadPrefStep === 1 && isKeypadPrefStepPending}
+        targetRef={numericDefaultBtnRef}
+        usePortal={true}
+        step={1}
+        totalSteps={2}
+        theme={theme}
+        badgeText="TECLADO EN MONTOS"
+        title="Opción: Numérico (0-9)"
+        description="Al elegir Numérico, los campos de monto abrirán primero el teclado tradicional del 0 al 9 para digitar cualquier cantidad exacta manualmente."
+        primaryButtonText="Siguiente"
+        onPrimaryAction={() => setKeypadPrefStep(2)}
+        onTargetPress={() => {
+          setDefaultAmountKeypadMode("numeric");
+          setKeypadPrefStep(2);
+        }}
+        onDismiss={handleFinishKeypadPrefShowcase}
+      />
+
+      <ShowcaseSpotlight
+        visible={keypadPrefStep === 2 && isKeypadPrefStepPending}
+        targetRef={amountsDefaultBtnRef}
+        usePortal={true}
+        step={2}
+        totalSteps={2}
+        theme={theme}
+        badgeText="TECLADO EN MONTOS"
+        title="Opción: Montos (₡)"
+        description="Al elegir Montos, los campos de monto abrirán primero los accesos directos (+₡50, +₡100, +₡500...) para sumar montos permitidos en un toque. Tu selección queda guardada en este dispositivo."
+        primaryButtonText="¡Entendido!"
+        onPrimaryAction={handleFinishKeypadPrefShowcase}
+        onTargetPress={() => {
+          setDefaultAmountKeypadMode("amounts");
+          handleFinishKeypadPrefShowcase();
+        }}
+        onDismiss={handleFinishKeypadPrefShowcase}
+      />
+
+      {loading && (
+        <TouchableWithoutFeedback onPress={() => { }}>
+          <View style={styles.loadingOverlay}>
+            <ActivityIndicator size="large" color={theme.primary} />
+          </View>
+        </TouchableWithoutFeedback>
+      )}
+
+      <View style={styles.container}>
+        {/* Contenedor Principal (Columna en móvil, 2 paneles en Web Grande como Venta 2) */}
+        {isWeb ? (
+          <View style={[styles.formAndListContainer, styles.webLayout]}>
+            {/* PANEL IZQUIERDO: Cards de Configuración */}
+            <View
+              style={[
+                styles.formContainer,
+                styles.webFormContainer,
+                width < 960 && styles.webFormContainerCompact,
+              ]}
+            >
+              {configCardsContent}
+              <Pressable
+                style={{ flex: 1, minHeight: 16 }}
+                onPress={dismissConfigInputsAndKeypad}
+                accessible={false}
+              />
+            </View>
+
+            {/* PANEL DERECHO: Vista Previa del Ticket enmarcada estilo Venta 2 */}
+            <View style={styles.listContainer}>
+              <Pressable
+                style={styles.tableMetaBar}
+                onPress={dismissConfigInputsAndKeypad}
+              >
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  <Text style={styles.tableMetaTitle}>
+                    VISTA PREVIA
+                  </Text>
+                  <View style={styles.tableCountBadge}>
+                    <Text style={styles.tableCountText}>
+                      {paperSize} mm
+                    </Text>
+                  </View>
+                </View>
+              </Pressable>
+
+              <View style={styles.tableCard}>
+                <View
+                  style={[
+                    styles.tableHeaderRow,
+                    {
+                      backgroundColor: theme?.secondary || "#F8FAFC",
+                      borderBottomColor: theme?.isDarkSecondary
+                        ? "rgba(255, 255, 255, 0.12)"
+                        : "#E2E8F0",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tableHeaderText,
+                      { color: headerTextColor },
+                    ]}
+                  >
+                    FORMATO DE IMPRESIÓN EN TIEMPO REAL
+                  </Text>
+                </View>
+
+                <View style={styles.previewStage}>
+                  {renderTicketPreviewContent()}
+                </View>
+              </View>
+
+              {isConfigKeypadActive && (
+                <View
+                  ref={keypadSlotRef}
+                  collapsable={false}
+                  onLayout={measureKeypadSlot}
+                  style={{ height: keypadSlotHeight, width: "100%", marginTop: 8 }}
+                  pointerEvents="none"
+                />
+              )}
             </View>
           </View>
-        </>
+        ) : (
+          <>
+            <ScrollView
+              ref={mobileScrollViewRef}
+              style={styles.formAndListContainer}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ flexGrow: 1, paddingBottom: 8 }}
+            >
+              {configCardsContent}
+              <Pressable
+                style={{ flex: 1, minHeight: 24 }}
+                onPress={dismissConfigInputsAndKeypad}
+                accessible={false}
+              />
+            </ScrollView>
+
+            {isConfigKeypadActive && (
+              <View
+                ref={keypadSlotRef}
+                collapsable={false}
+                onLayout={measureKeypadSlot}
+                style={{
+                  height: keypadSlotHeight,
+                  width: "100%",
+                  marginTop: 4,
+                  marginBottom: 0,
+                }}
+                pointerEvents="none"
+              />
+            )}
+          </>
+        )}
+
+        {/* Footer / Barra Inferior (Estilo Venta 2) */}
+        <Pressable
+          style={[
+            styles.totalBar,
+            !isWeb && isConfigKeypadActive && { marginTop: 2 },
+          ]}
+          onPress={dismissConfigInputsAndKeypad}
+        >
+          <View style={styles.totalBarLeft} />
+
+          <View style={styles.totalTextGroup}>
+            <Text style={styles.totalLabel}>APP VERSION:</Text>
+            <Text style={[styles.totalValue, { color: theme.primary }]}>
+              {apkVersion}
+            </Text>
+          </View>
+        </Pressable>
       </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
-    paddingRight: 16,
-    paddingLeft: 16,
-    paddingBottom: 16,
+    backgroundColor: "#F8FAFC",
+    paddingRight: 14,
+    paddingLeft: 14,
+    paddingBottom: 12,
     justifyContent: "flex-start",
   },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    paddingBottom: 10,
-    marginBottom: 10,
-  },
-  headerIcons: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  icon: {
-    paddingHorizontal: 4,
-  },
-  title: { fontSize: 20, fontWeight: "bold" },
-  dropdown: {
+  loadingOverlay: {
     position: "absolute",
-    right: 16,
-    top: 50,
-    backgroundColor: "#fff",
-    elevation: 5,
-    borderRadius: 4,
-  },
-  menuItem: {
-    padding: 12,
-    fontSize: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(255,255,255,0.7)",
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 9999,
   },
   formAndListContainer: {
     flexDirection: "column",
-    marginTop: 20,
+    marginTop: 10,
     flex: 1,
+    minHeight: 0,
   },
   webLayout: {
     flexDirection: "row",
+    gap: 16,
+    marginTop: 12,
   },
   formContainer: {
-    marginBottom: 20,
+    marginBottom: 8,
   },
   webFormContainer: {
-    marginRight: 20,
-    minWidth: 410,
+    width: 380,
+    minWidth: 360,
+    marginBottom: 0,
   },
-  listContainer: {
-    flex: 1,
-    maxHeight: 900, // puedes ajustar esto según el diseño deseado
+  webFormContainerCompact: {
+    width: 320,
+    minWidth: 300,
+  },
+  formCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  entryCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  fieldGroup: {
+    marginBottom: 8,
   },
   formRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 8,
-    marginBottom: 10,
   },
-  row: {
+  textInputField: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#0F172A",
+  },
+  inputWithKeypadRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 10,
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    height: 40,
+    minHeight: 40,
   },
-  itemRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderColor: "#eee",
+  textInputFieldEmbedded: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#0F172A",
+    paddingVertical: 0,
+    backgroundColor: "transparent",
+    minWidth: 0,
+    ...(Platform.OS === "web" && { outlineStyle: "none" }),
   },
-  itemRowRev: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderColor: "#eee",
+  multilineWithKeypadWrapper: {
+    position: "relative",
+    width: "100%",
   },
-  itemLeft: {
-    fontWeight: "bold",
-    fontSize: 16,
-    marginLeft: 70,
-  },
-  itemRight: {
-    fontWeight: "bold",
-    fontSize: 16,
-    marginRight: 70,
-  },
-  input: {
-    borderBottomWidth: 1,
-    borderColor: "#ccc",
-    padding: 8,
-    marginBottom: 10,
-  },
-  inputSmall: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#ccc",
+  keypadToggleBtn: {
+    padding: 4,
+    marginLeft: 4,
     borderRadius: 6,
-    paddingHorizontal: 12,
-    minHeight: 44, // altura mínima estándar de input
-    maxHeight: 44, // altura mínima estándar de input
-    justifyContent: "center", // centra verticalmente el texto
-    marginTop: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
   },
-  inputSmallInvisible: {
-    flex: 1,
-    padding: 8,
+  keypadToggleBtnActive: {
+    backgroundColor: "#E2E8F0",
   },
-  iconButtonInvisible: {
+  multilineKeypadToggleBtn: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+  },
+  multilineInputField: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 72,
+    maxHeight: 160,
+    fontSize: 13,
+    color: "#0F172A",
+    textAlign: "center",
+    textAlignVertical: "top",
+    ...(Platform.OS === "web" && { outlineStyle: "none" }),
+  },
+  selectorDropdown: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+  },
+  selectorValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  printerSearchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  searchPrinterBtn: {
     width: 40,
     height: 40,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 0,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 15, // mismo marginTop que el input
-    marginLeft: 8,
-    backgroundColor: "#e6e1e1",
     borderRadius: 8,
-    cursor: "pointer",
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    justifyContent: "center",
+    alignItems: "center",
   },
-  montoContainer: {
-    flexDirection: "column",
-    justifyContent: "space-between",
-    height: 80,
-    flex: 1,
+  inputDisabled: {
+    opacity: 0.5,
+    backgroundColor: "#F8FAFC",
   },
-  item: {
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderColor: "#eee",
-  },
-  itemTitle: { fontWeight: "bold" },
-  itemSubtitle: { color: "#666" },
-  totalBar: {
-    marginTop: 10,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderColor: "#ccc",
-  },
-  totalText: {
-    fontWeight: "bold",
-    fontSize: 20,
-    minWidth: 200,
-    textAlign: "left",
-  },
-  totalValue: {
-    fontSize: 20,
-    marginLeft: 4,
-    fontWeight: "bold",
-    minWidth: 100,
-    textAlign: "right",
-  },
-  dialogWebContainer: {
-    position: "fixed", // fijo en pantalla
-    top: 0,
-    right: 0,
-    height: "100vh", // toda la altura visible
-    width: 400, // ancho fijo para el diálogo
-    backgroundColor: "white",
-    padding: 20,
-    boxShadow: "0 0 10px rgba(0,0,0,0.3)",
-    zIndex: 1000, // asegurarse que quede encima de todo
-    overflowY: "auto",
-  },
-  switchGroup: {
-    flexDirection: "column",
-    gap: Platform.OS === "web" ? 10 : 0, // solo en web,, // espacio entre líneas si usás expo SDK 50+, si no usás marginBottom en el hijo
-    marginTop: 10,
-  },
-  switchRow: {
+  switchItemRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: Platform.OS === "web" ? 10 : 0,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
   },
   switchLabel: {
     fontSize: 14,
-    color: "#333",
-    minWidth: 250,
+    fontWeight: "600",
+    color: "#334155",
+    flex: 1,
   },
-  inputContainer: {
+  keypadPrefBlock: {
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    marginBottom: 4,
+  },
+  keypadPrefLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#334155",
+    marginBottom: 8,
+  },
+  keypadModeSegmentRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  keypadModeOptionBtn: {
+    flex: 1,
+    height: 38,
     flexDirection: "row",
     alignItems: "center",
-    width: "100%", // ocupar todo el ancho disponible
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 8,
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
   },
-  iconContainer: {
-    marginLeft: 8,
-    padding: 6,
+  keypadModeBadgeText: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#475569",
+  },
+  keypadModeOptionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  actionBtnRow: {
+    width: "100%",
+    marginTop: 8,
+  },
+  actionChipBtn: {
+    width: "100%",
+    height: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  actionChipBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#334155",
+  },
+
+  // Modal de Vista Previa del Ticket (Móvil / Pantallas Pequeñas)
+  handleBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#CBD5E1",
+    alignSelf: "center",
+    marginVertical: 8,
+  },
+  previewModalOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 99999,
+    justifyContent: "flex-start",
+    alignItems: "center",
+    ...(Platform.OS === "web" && {
+      position: "fixed",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      width: "100vw",
+      height: "100vh",
+      overflow: "hidden",
+    }),
+  },
+  previewBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    zIndex: 1,
+    ...(Platform.OS === "web" && {
+      position: "fixed",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      width: "100vw",
+      height: "100vh",
+    }),
+  },
+  previewModalCard: {
+    width: "100%",
+    maxWidth: 480,
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 2,
+    paddingTop: Platform.OS === "ios" ? 48 : 22,
+  },
+  previewModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 0,
+    paddingBottom: 12,
+    paddingHorizontal: 16,
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  headerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  iconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  previewModalTitle: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#0F172A",
+    letterSpacing: 0.3,
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  previewModalBody: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: "#F8FAFC",
+  },
+  previewModalFooter: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: "#E2E8F0",
+  },
+  previewModalCloseBtn: {
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  previewModalCloseText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#DC2626",
+  },
+
+  // Panel Derecho / Vista Previa del Ticket
+  listContainer: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
+  tableMetaBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  tableMetaTitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.5,
+  },
+  tableCountBadge: {
+    backgroundColor: "#E2E8F0",
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  tableCountText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  tableCard: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: "#ffffff",
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  tableHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F8FAFC",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+  },
+  tableHeaderText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#64748B",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+  previewStage: {
+    flex: 1,
+    backgroundColor: "#F8FAFC",
+  },
+  previewScrollContent: {
+    alignItems: "center",
+    paddingVertical: 16,
+  },
+  ticketPaperBox: {
+    width: 230,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  emptyPreviewContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 40,
+  },
+  emptyPreviewTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#64748B",
+    marginTop: 8,
+  },
+
+  // Footer (idéntico a Venta 2)
+  totalBar: {
+    marginTop: 8,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: "#ffffff",
+    borderTopWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  totalBarLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  totalTextGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  totalLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#334155",
+  },
+  totalValue: {
+    fontSize: 18,
+    fontWeight: "bold",
   },
   avatarButton: {
     width: 38,
