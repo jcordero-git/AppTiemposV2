@@ -1,4 +1,5 @@
 // FechaSeleccionada.js
+import { getServerNow } from "../utils/v2/gamesApiClient";
 
 /**
  * @typedef {Object} mFechaSeleccionadaSingleton
@@ -7,7 +8,7 @@
 
 class FechaSeleccionada {
   /** @type {Date} */
-  selectedDate = new Date();
+  selectedDate = getServerNow();
 
   /** @returns {Date} */
   getFecha() {
@@ -16,12 +17,17 @@ class FechaSeleccionada {
 
   /** @param {Date} nuevaFecha */
   setFecha(nuevaFecha) {
-    this.selectedDate = nuevaFecha;
+    if (!nuevaFecha) return;
+    const dt =
+      nuevaFecha instanceof Date ? nuevaFecha : new Date(nuevaFecha);
+    if (!Number.isNaN(dt.getTime())) {
+      this.selectedDate = dt;
+    }
   }
 
   /** Resetea a la fecha actual */
   resetFecha() {
-    this.selectedDate = new Date();
+    this.selectedDate = getServerNow();
   }
 }
 

@@ -1,8 +1,12 @@
 package tiempos.com.apptiemposv2
 import expo.modules.splashscreen.SplashScreenManager
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.TextView
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -21,6 +25,55 @@ class MainActivity : ReactActivity() {
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
     super.onCreate(null)
+    window?.setSoftInputMode(
+      WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+    )
+  }
+
+  private fun suppressDeviceKeyboard(clearNoImeFocus: Boolean) {
+    window?.setSoftInputMode(
+      WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+    )
+    val focused = currentFocus
+    if (
+      clearNoImeFocus &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+      focused is TextView &&
+      !focused.showSoftInputOnFocus
+    ) {
+      focused.clearFocus()
+    }
+    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    val token = (currentFocus ?: window?.decorView)?.windowToken
+    if (imm != null && token != null) {
+      imm.hideSoftInputFromWindow(token, 0)
+    }
+  }
+
+  override fun onPause() {
+    suppressDeviceKeyboard(clearNoImeFocus = true)
+    super.onPause()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    suppressDeviceKeyboard(clearNoImeFocus = true)
+    val decor = window?.decorView ?: return
+    decor.post { suppressDeviceKeyboard(clearNoImeFocus = true) }
+    decor.postDelayed({ suppressDeviceKeyboard(clearNoImeFocus = true) }, 120L)
+    decor.postDelayed({ suppressDeviceKeyboard(clearNoImeFocus = true) }, 300L)
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    suppressDeviceKeyboard(clearNoImeFocus = true)
+    if (hasFocus) {
+      val decor = window?.decorView ?: return
+      decor.post { suppressDeviceKeyboard(clearNoImeFocus = true) }
+      decor.postDelayed({ suppressDeviceKeyboard(clearNoImeFocus = true) }, 120L)
+    }
   }
 
   /**
@@ -45,21 +98,10 @@ class MainActivity : ReactActivity() {
   }
 
   /**
-    * Align the back button behavior with Android S
-    * where moving root activities to background instead of finishing activities.
-    * @see <a href="https://developer.android.com/reference/android/app/Activity#onBackPressed()">onBackPressed</a>
+    * Bloquear cualquier accion por defecto del boton back del sistema
+    * para evitar que la aplicacion se minimice, regrese o cierre.
     */
   override fun invokeDefaultOnBackPressed() {
-      if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) {
-          if (!moveTaskToBack(false)) {
-              // For non-root activities, use the default implementation to finish them.
-              super.invokeDefaultOnBackPressed()
-          }
-          return
-      }
-
-      // Use the default back button implementation on Android S
-      // because it's doing more than [Activity.moveTaskToBack] in fact.
-      super.invokeDefaultOnBackPressed()
+      // Intencionalmente vacio: no realiza ninguna accion cuando se presiona back en el dispositivo movil.
   }
 }

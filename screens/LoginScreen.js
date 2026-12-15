@@ -70,63 +70,59 @@ export default function LoginScreen({ navigation }) {
     });
 
     if (result) {
-      await login(result, username, password); // guarda los datos globalmente
-
-      // ✅ Obtener ticketProfile usando el ID del usuario
-      const userId = result.id || result.userId; // depende del nombre exacto en la respuesta
+      // ✅ Obtener ticketProfile usando el ID del usuario antes de entrar a Home
+      const userId = result.id || result.userId;
       try {
-        const settingBackendURL = result.settings.find(
+        const settingBackendURL = result.settings?.find?.(
           (s) => s.backend_url !== undefined,
         );
         const backend_url = settingBackendURL
           ? settingBackendURL.backend_url
           : "";
-        const profileResponse = await fetch(
-          `${backend_url}/api/ticketProfile/${userId}`,
-        );
-        if (profileResponse.ok) {
-          const profileData = await profileResponse.json();
+        if (backend_url && userId) {
+          const profileResponse = await fetch(
+            `${backend_url}/api/ticketProfile/${userId}`,
+          );
+          if (profileResponse.ok) {
+            const profileData = await profileResponse.json();
 
-          if (Object.keys(profileData).length === 0) {
-            // ✅ Si no hay ticketProfile, crear uno por defecto
+            if (Object.keys(profileData).length === 0) {
+              const defaultProfile = {
+                userId,
+                ticketTitle: "",
+                sellerName: result.name || "",
+                phoneNumber: result.phone || "",
+                ticketFooter: "",
+                printerSize: "58",
+                lastPrinterMacAddress: "",
+                printBarCode: true,
+              };
+              await saveTicketProfile(defaultProfile);
+            } else {
+              console.warn("Ticket Profile encontrado:", profileData);
+              await saveTicketProfile(profileData);
+            }
+          } else {
             const defaultProfile = {
               userId,
               ticketTitle: "",
-              sellerName: result.name || "", // usa nombre del login
-              phoneNumber: result.phone || "", // usa teléfono del login
+              sellerName: result.name || "",
+              phoneNumber: result.phone || "",
               ticketFooter: "",
               printerSize: "58",
               lastPrinterMacAddress: "",
               printBarCode: true,
             };
-
+            console.warn("No se encontró ticketProfile, se usará default");
             await saveTicketProfile(defaultProfile);
-          } else {
-            console.warn("Ticket Profile encontrado:", profileData);
-            await saveTicketProfile(profileData);
           }
-        } else {
-          // ⚠️ Error del servidor o no encontrado → crear por defecto también
-          const defaultProfile = {
-            userId,
-            ticketTitle: "",
-            sellerName: result.name || "",
-            phoneNumber: result.phone || "",
-            ticketFooter: "",
-            printerSize: "58",
-            lastPrinterMacAddress: "",
-            printBarCode: true,
-          };
-
-          console.warn("No se encontró ticketProfile, se usará default");
-          await saveTicketProfile(defaultProfile);
         }
       } catch (err) {
         console.error("Error al obtener ticketProfile:", err);
       }
 
-      setLoading(false); // Mostrar loader
-      //navigation.replace("Home", { userData: result });
+      setLoading(false);
+      await login(result, username, password); // guarda los datos globalmente e inicia sesión
     } else {
       setLoading(false);
       //Alert.alert("Error", "Usuario o contraseña incorrectos");

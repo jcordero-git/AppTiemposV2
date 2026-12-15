@@ -1,3 +1,4 @@
+/* global setTimeout, clearTimeout, fetch */
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View,
@@ -47,16 +48,36 @@ import { useSnackbar } from "../context/SnackbarContext"; // Ajusta el path
 
 import DateTimePicker from "@react-native-community/datetimepicker";
 import DatePickerWeb from "../components/DatePickerWeb";
+import DatePickerNativeModal from "../components/DatePickerNativeModal";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
+import { useTour } from "../context/TourContext";
+import ShowcaseSpotlight from "../components/showcase/ShowcaseSpotlight";
 import SorteoSelectorModal from "../components/SorteoSelectorModal";
 import RestringidosModal from "../components/RestringidosModal";
+import TiemposVendidosModal from "../components/TiemposVendidosModal";
+import VentaMenuModal from "../components/VentaMenuModal";
+import PreCargarModal from "../components/PreCargarModal";
+import CategoriasPredeterminadasModal from "../components/CategoriasPredeterminadasModal";
+import PrintTicketModal from "../components/PrintTicketModal";
+import DesgloseVentaModal from "../components/DesgloseVentaModal";
+import ConfirmModal from "../components/ConfirmModal";
+import RestringidoAvisoModal from "../components/RestringidoAvisoModal";
 import mSorteo from "../models/mSorteoSingleton.js";
 import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
 import { useTiempo } from "../models/mTiempoContext";
-import { convertNumero, validateMonto } from "../utils/numeroUtils";
+import {
+  convertNumero,
+  validateMonto,
+  expandRestrictedRules,
+} from "../utils/numeroUtils";
 import { parseMessage } from "../utils/UtilParseMessageAI";
 import Constants from "expo-constants";
 import { formatDate, formatDateLocal } from "../utils/datetimeUtils"; // ajusta el path si es necesario
+import {
+  isAvailableOn,
+  resetSorteoSingleton,
+} from "../utils/drawCategoryAvailability";
 import { useIsFocused } from "@react-navigation/native";
 import useCheckAppVersion from "../utils/versionChecker";
 import getHtml2Canvas from "../utils/getHtml2Canvas";
@@ -71,15 +92,107 @@ if (Platform.OS !== "web") {
 export default function VentaScreen({ navigation, route }) {
   //const crashlytics = getCrashlytics();
   const ticketRef = useRef(null);
-  const { widthRender } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
+  const isWebLayout = windowWidth > 710;
   const [html, setHtml] = React.useState(null);
   const [loaded, setLoaded] = useState(false);
   const [webviewHeight, setWebviewHeight] = useState(100); // altura inicial mínima
   const [iframeHeight, setIframeHeight] = useState(100);
   const iframeRef = useRef(null);
   const [generateImage, setGenerateImage] = useState(false);
+  const [items, setItems] = useState([]);
+  const [pendingValidations, setPendingValidations] = useState(0);
+  const validationPromiseRef = useRef(Promise.resolve());
+  const itemsQueueRef = useRef([]);
+  const galloTapadoKeysRef = useRef(new Set());
+
+  useEffect(() => {
+    itemsQueueRef.current = items;
+  }, [items]);
 
   const { showSnackbar, showConfirm } = useSnackbar();
+  const { isStepPending, markStepCompleted } = useTour();
+  const [galloTourStep, setGalloTourStep] = useState(0); // 0 = inactivo, 1..4 = pasos del tour
+  const galloTourStepRef = useRef(0);
+  const menuHeaderRef = useRef(null);
+  const menuCategoriasItemRef = useRef(null);
+  const categoriaDropdownRef = useRef(null);
+  const galloTapadoOptionRef = useRef(null);
+  const tourTimerRef = useRef(null);
+
+  const clearTourTimers = useCallback(() => {
+    if (tourTimerRef.current) {
+      clearTimeout(tourTimerRef.current);
+      tourTimerRef.current = null;
+    }
+  }, []);
+
+  const safeTourTimeout = useCallback(
+    (fn, delay) => {
+      clearTourTimers();
+      tourTimerRef.current = setTimeout(() => {
+        tourTimerRef.current = null;
+        fn();
+      }, delay);
+    },
+    [clearTourTimers],
+  );
+
+  useEffect(() => {
+    return () => {
+      clearTourTimers();
+    };
+  }, [clearTourTimers]);
+
+  const updateGalloTourStep = useCallback((step) => {
+    galloTourStepRef.current = step;
+    setGalloTourStep(step);
+  }, []);
+
+  useEffect(() => {
+    galloTourStepRef.current = galloTourStep;
+  }, [galloTourStep]);
+
+  // Transición Paso 1 -> Paso 2 (abrir menú con espera de animación en móvil: 350ms, web: 80ms)
+  const handleGalloStep1To2 = useCallback(() => {
+    openMenuHeader();
+    const delay = isWebLayout ? 80 : 350;
+    safeTourTimeout(() => {
+      updateGalloTourStep(2);
+    }, delay);
+  }, [isWebLayout, safeTourTimeout, updateGalloTourStep]);
+
+  // Transición Paso 2 -> Paso 3 (cerrar menú, esperar salida, abrir categorías, esperar entrada)
+  const handleGalloStep2To3 = useCallback(() => {
+    updateGalloTourStep(0);
+    closeMenuHeader();
+    const closeDelay = isWebLayout ? 40 : 240;
+    safeTourTimeout(() => {
+      setDialogVisible(true);
+      const openDelay = isWebLayout ? 80 : 350;
+      safeTourTimeout(() => {
+        updateGalloTourStep(3);
+      }, openDelay);
+    }, closeDelay);
+  }, [isWebLayout, safeTourTimeout, updateGalloTourStep]);
+
+  // Transición Paso 3 -> Paso 4 (abrir selector dropdown con espera de animación)
+  const handleGalloStep3To4 = useCallback(() => {
+    updateGalloTourStep(0);
+    openCategoriaSelector();
+    const openDelay = isWebLayout ? 80 : 350;
+    safeTourTimeout(() => {
+      updateGalloTourStep(4);
+    }, openDelay);
+  }, [isWebLayout, safeTourTimeout, updateGalloTourStep]);
+
+  // Cancelar o descartar tour
+  const handleDismissGalloTour = useCallback(() => {
+    clearTourTimers();
+    updateGalloTourStep(0);
+    markStepCompleted("gallo_tapado_tour");
+  }, [clearTourTimers, markStepCompleted, updateGalloTourStep]);
+
   const [menuVisibleHeader, setMenuVisibleHeader] = useState(false);
   const [dialogVisible, setDialogVisible] = useState(false);
   const [categoriaDialogVisible, setCategoriaDialogVisible] = useState(false); // Diálogo selector de categoría
@@ -90,8 +203,10 @@ export default function VentaScreen({ navigation, route }) {
   const [dialogPrecargarVisible, setDialogPrecargarVisible] = useState(false);
   const [dialogDesgloseVentaVisible, setDialogDesgloseVentaVisible] =
     useState(false);
+
   const [codigo, setCodigo] = useState("");
   const [idTicketSeleccionado, setIdTicketSeleccionado] = useState(0);
+  const [idTicketRechazado, setIdTicketRechazado] = useState(null);
   const [posisionSorteoModalAlaIzquierda, setposisionSorteoModalAlaIzquierda] =
     useState(false);
 
@@ -124,6 +239,7 @@ export default function VentaScreen({ navigation, route }) {
   const { tiempo, setTiempo, resetTiempo, setClientName } = useTiempo();
   const { userData, logout, ticketProfile, login, saveTicketProfile } =
     useAuth();
+  const { theme } = useTheme();
   //const token = userData.token;
 
   const menuAnchorRef = useRef(null);
@@ -159,10 +275,19 @@ export default function VentaScreen({ navigation, route }) {
 
   useFocusEffect(
     useCallback(() => {
-      StatusBar.setBackgroundColor("#4CAF50");
-      StatusBar.setBarStyle("dark-content");
-    }, []),
+      if (Platform.OS === "android") {
+        StatusBar.setBackgroundColor(theme.primary, false);
+        StatusBar.setBarStyle("light-content", false);
+      }
+    }, [theme.primary]),
   );
+
+  useEffect(() => {
+    if (Platform.OS === "android") {
+      StatusBar.setBackgroundColor(theme.primary, false);
+      StatusBar.setBarStyle("light-content", false);
+    }
+  }, [theme.primary]);
 
   useEffect(() => {
     if (dialogVisible) setCategoriasMontoTemporal(categoriasMonto);
@@ -270,12 +395,20 @@ export default function VentaScreen({ navigation, route }) {
     setDialogTicketsVisible(false);
   };
   const openDialogCategorias = useCallback(() => {
-    closeMenuHeader();
-    setDialogVisible(true);
-  }, []);
+    if (galloTourStepRef.current === 2) {
+      handleGalloStep2To3();
+    } else {
+      closeMenuHeader();
+      setDialogVisible(true);
+    }
+  }, [handleGalloStep2To3]);
 
   const closeDialogCategorias = () => {
     setDialogVisible(false);
+    if (galloTourStepRef.current > 0) {
+      updateGalloTourStep(0);
+      markStepCompleted("gallo_tapado_tour");
+    }
     setCategoriaSeleccionada(null);
     setCategoriasMonto("");
     setCategoriasMontoReventado("");
@@ -313,127 +446,209 @@ export default function VentaScreen({ navigation, route }) {
       }
     }
     setDialogVisible(false);
-    let currentItems = [...items]; // arranco con la lista actual
+    setLoading(true);
 
-    if (categoriaSeleccionada === "Parejitas") {
-      for (let i = 0; i <= 9; i++) {
-        const number = parseInt(`${i}${i}`);
-        const numero = convertNumero(number);
-        [currentItems] = await verificaRestringidosYAgregaNumero(
-          montoTemp,
-          numero,
-          reventar,
-          montoRevTemp,
-          currentItems,
-          tiemposAnteriores,
-        );
-      }
-    }
-    if (categoriaSeleccionada === "Terminan en...") {
-      for (let i = 0; i <= 9; i++) {
-        const number = parseInt(`${i}${categoriasTerminaEn}`);
-        const numero = convertNumero(number);
-        [currentItems] = await verificaRestringidosYAgregaNumero(
-          montoTemp,
-          numero,
-          reventar,
-          montoRevTemp,
-          currentItems,
-          tiemposAnteriores,
-        );
-      }
-    }
-    if (categoriaSeleccionada === "Inician con...") {
-      for (let i = 0; i <= 9; i++) {
-        const number = parseInt(`${categoriasInicianCon}${i}`);
-        const numero = convertNumero(number);
-        [currentItems] = await verificaRestringidosYAgregaNumero(
-          montoTemp,
-          numero,
-          reventar,
-          montoRevTemp,
-          currentItems,
-          tiemposAnteriores,
-        );
-      }
-    }
-    if (categoriaSeleccionada === "Desde / Hasta") {
-      const desde = parseInt(categoriasDesde);
-      const hasta = parseInt(categoriasHasta);
+    // Envolver todo el proceso de categorías en la cola de validación
+    validationPromiseRef.current = validationPromiseRef.current.then(
+      async () => {
+        try {
+          let currentItems = [...itemsQueueRef.current];
 
-      for (let i = desde; i <= hasta; i++) {
-        const number = parseInt(`${i}`);
-        const numero = convertNumero(number);
-        [currentItems] = await verificaRestringidosYAgregaNumero(
-          montoTemp,
-          numero,
-          reventar,
-          montoRevTemp,
-          currentItems,
-          tiemposAnteriores,
-        );
-      }
-    }
-    if (categoriaSeleccionada === "Extraer de Texto") {
-      setLoading(true); // Mostrar loader
+          const procesarLote = async (numerosALoad) => {
+            for (const numObj of numerosALoad) {
+              const [nextItems, isValid] =
+                await verificaRestringidosYAgregaNumero(
+                  numObj.monto,
+                  numObj.numero,
+                  numObj.reventar,
+                  numObj.montoReventado,
+                  currentItems,
+                  tiemposAnteriores,
+                );
+              if (isValid) {
+                currentItems = nextItems;
+                itemsQueueRef.current = nextItems;
+                setItems([...nextItems]);
+              }
+            }
+          };
 
-      try {
-        //const userDataUpdated = await handleLogin();
-        //userData.token = userDataUpdated.token;
+          if (categoriaSeleccionada === "Parejitas") {
+            const lote = [];
+            for (let i = 0; i <= 9; i++) {
+              lote.push({
+                monto: montoTemp,
+                numero: convertNumero(parseInt(`${i}${i}`)),
+                reventar,
+                montoReventado: montoRevTemp,
+              });
+            }
+            await procesarLote(lote);
+          } else if (categoriaSeleccionada === "Terminan en...") {
+            const lote = [];
+            for (let i = 0; i <= 9; i++) {
+              lote.push({
+                monto: montoTemp,
+                numero: convertNumero(parseInt(`${i}${categoriasTerminaEn}`)),
+                reventar,
+                montoReventado: montoRevTemp,
+              });
+            }
+            await procesarLote(lote);
+          } else if (categoriaSeleccionada === "Inician con...") {
+            const lote = [];
+            for (let i = 0; i <= 9; i++) {
+              lote.push({
+                monto: montoTemp,
+                numero: convertNumero(parseInt(`${categoriasInicianCon}${i}`)),
+                reventar,
+                montoReventado: montoRevTemp,
+              });
+            }
+            await procesarLote(lote);
+          } else if (categoriaSeleccionada === "Desde / Hasta") {
+            const lote = [];
+            const desde = parseInt(categoriasDesde);
+            const hasta = parseInt(categoriasHasta);
+            for (let i = desde; i <= hasta; i++) {
+              lote.push({
+                monto: montoTemp,
+                numero: convertNumero(parseInt(`${i}`)),
+                reventar,
+                montoReventado: montoRevTemp,
+              });
+            }
+            await procesarLote(lote);
+          } else if (categoriaSeleccionada === "Extraer de Texto") {
+            const result = await fetchExtractNumbers(categoriasExtraerTexto);
+            if (result) {
+              const lote = result.map((item) => ({
+                monto: parseInt(`${item.monto}`),
+                numero: convertNumero(parseInt(`${item.numero}`)),
+                reventar: false,
+                montoReventado: 0,
+              }));
+              await procesarLote(lote);
+            }
+          } else if (categoriaSeleccionada === "Gallo Tapado") {
+            // 1. Calcular venta total por numero del dia/sorteo actual
+            const ventaPorNumero = {};
+            for (let i = 0; i <= 99; i++) {
+              ventaPorNumero[convertNumero(i)] = 0;
+            }
+            const ticketsValidos = tiemposAnteriores.filter(
+              (t) => t.status !== 202,
+            );
+            ticketsValidos.forEach((ticket) => {
+              (ticket.numbers || []).forEach(({ numero, monto: m }) => {
+                const num = convertNumero(parseInt(numero, 10));
+                if (ventaPorNumero[num] !== undefined) {
+                  ventaPorNumero[num] += Number(m || 0);
+                }
+              });
+            });
 
-        const runGeminiExample = async () => {
-          // const setting = userData.settings.find(
-          //   (s) => s.promt_extrae !== undefined,
-          // );
-          // const prompt = setting ? setting.promt_extrae : "";
+            // 2. Excluir numeros ya en el ticket actual
+            const numerosEnTicketActual = new Set(
+              currentItems.map((i) => i.numero),
+            );
 
-          // const day = new Date().getDate();
-          //  const extraPrompt = prompt;
-          const text = categoriasExtraerTexto;
-          //const result = await parseMessage(text, day, extraPrompt);
-          const result = await fetchExtractNumbers(text);
+            // 3. Ordenar disponibles de menor a mayor venta total
+            const numerosDisponibles = Object.entries(ventaPorNumero)
+              .filter(([num]) => !numerosEnTicketActual.has(num))
+              .sort((a, b) => a[1] - b[1]);
 
-          return result;
-        };
+            // 4. Obtener la menor venta acumulada disponible y agrupar TODOS los números que tengan esa menor venta
+            // (Si hay muchos números con venta 0 o empatados en el monto mínimo, entran TODOS al sorteo aleatorio)
+            let candidatos = [];
+            if (numerosDisponibles.length > 0) {
+              const menorVenta = numerosDisponibles[0][1];
+              // Filtramos todos los que compartan el mismo monto de venta mínima (o al menos los 10 primeros si no hay suficientes empatados)
+              const empatadosMenorVenta = numerosDisponibles.filter(
+                ([, venta]) => venta === menorVenta,
+              );
 
-        const result = await runGeminiExample();
-        for (const item of result) {
-          const numero = convertNumero(parseInt(`${item.numero}`));
-          const monto = parseInt(`${item.monto}`);
-          [currentItems] = await verificaRestringidosYAgregaNumero(
-            monto,
-            numero,
-            false,
-            0,
-            currentItems,
-            tiemposAnteriores,
-          );
+              if (empatadosMenorVenta.length >= 10) {
+                candidatos = empatadosMenorVenta.map(([num]) => num);
+              } else {
+                candidatos = numerosDisponibles
+                  .slice(0, 10)
+                  .map(([num]) => num);
+              }
+            }
+
+            // Mezclar aleatoriamente el grupo completo de candidatos empatados (de 00 a 99 si la mayoría está en 0)
+            candidatos = candidatos.sort(() => Math.random() - 0.5);
+
+            if (candidatos.length === 0) {
+              showSnackbar("No hay números disponibles para Gallo Tapado.", 3);
+            } else {
+              // 5. Elegir el primer candidato aleatorio del grupo de 10 que no esté restringido
+              let numeroElegido = null;
+              for (const candidato of candidatos) {
+                const permitido = await esNumeroPermitido(
+                  candidato,
+                  montoTemp,
+                  montoRevTemp,
+                  reventar,
+                  currentItems,
+                  tiemposAnteriores,
+                );
+                if (permitido) {
+                  numeroElegido = candidato;
+                  break;
+                }
+              }
+
+              if (numeroElegido === null) {
+                showSnackbar(
+                  "Todos los candidatos están restringidos. Intente más tarde.",
+                  3,
+                );
+              } else {
+                // 6. Insertar el numero elegido y registrar su key en galloTapadoKeysRef
+                const { updatedItems, key } = addNumeroToListAdapter(
+                  currentItems,
+                  montoTemp,
+                  numeroElegido,
+                  reventar,
+                  montoRevTemp,
+                  false,
+                );
+                galloTapadoKeysRef.current.add(key);
+                currentItems = updatedItems;
+                itemsQueueRef.current = updatedItems;
+                setItems([...updatedItems]);
+              }
+            }
+          }
+
+          // Actualizar estados finales
+          itemsQueueRef.current = currentItems;
+          setItems([...currentItems]);
+
+          const nuevosMontoNumeros = currentItems.map((item) => ({
+            monto: item.monto,
+            numero: item.numero,
+            reventado: item.reventado,
+            montoReventado: item.montoReventado,
+          }));
+          actualizarMontoNumerosEnTiempo(nuevosMontoNumeros);
+        } catch (error) {
+          console.error("Error procesando categorías:", error);
+        } finally {
+          setLoading(false);
+          setCategoriaSeleccionada(null);
+          setCategoriasMonto("");
+          setCategoriasMontoReventado("");
+          setCategoriasTerminaEn("");
+          setCategoriasInicianCon("");
+          setCategoriasDesde("");
+          setCategoriasHasta("");
+          setCategoriasExtraerTexto("");
         }
-        //setLoading(false);
-      } catch {
-        setLoading(false);
-      }
-    }
-
-    setItems(currentItems);
-
-    const nuevosMontoNumeros = currentItems?.map((item) => ({
-      monto: item.monto,
-      numero: item.numero,
-      reventado: item.reventado,
-      montoReventado: item.montoReventado,
-      //...(item.montoReventado ? { rev: item.montoReventado } : {}),
-    }));
-    actualizarMontoNumerosEnTiempo(nuevosMontoNumeros);
-    setCategoriaSeleccionada(null);
-    setCategoriasMonto("");
-    setCategoriasMontoReventado("");
-    setCategoriasTerminaEn("");
-    setCategoriasInicianCon("");
-    setCategoriasDesde("");
-    setCategoriasHasta("");
-    setCategoriasExtraerTexto("");
-    setLoading(false);
+      },
+    );
   };
 
   const fetchExtractNumbers = async (message) => {
@@ -599,18 +814,51 @@ export default function VentaScreen({ navigation, route }) {
   const openCategoriaSelector = () => {
     setCategoriaDialogVisible(true);
   };
-  const closeCategoriaSelector = () => setCategoriaDialogVisible(false);
+  const closeCategoriaSelector = () => {
+    setCategoriaDialogVisible(false);
+    if (galloTourStepRef.current === 4) {
+      updateGalloTourStep(0);
+      markStepCompleted("gallo_tapado_tour");
+    }
+  };
 
   const seleccionarCategoria = (categoria) => {
     setCategoriaSeleccionada(categoria);
     closeCategoriaSelector();
+    if (galloTourStepRef.current > 0) {
+      updateGalloTourStep(0);
+      markStepCompleted("gallo_tapado_tour");
+    }
   };
+
+  const handleFinishGalloTour = useCallback(
+    (selectOption = false) => {
+      clearTourTimers();
+      updateGalloTourStep(0);
+      markStepCompleted("gallo_tapado_tour");
+      if (selectOption) {
+        seleccionarCategoria("Gallo Tapado");
+      }
+    },
+    [clearTourTimers, markStepCompleted, updateGalloTourStep],
+  );
 
   useEffect(() => {}, [categoriaDialogVisible]);
 
   // El botón que actuará como anchor para el menú
   const MenuAnchor = (
-    <TouchableOpacity onPress={openMenuHeader} style={{ marginRight: 10 }}>
+    <TouchableOpacity
+      ref={menuHeaderRef}
+      collapsable={false}
+      onPress={() => {
+        if (galloTourStepRef.current === 1) {
+          handleGalloStep1To2();
+        } else {
+          openMenuHeader();
+        }
+      }}
+      style={{ marginRight: 10 }}
+    >
       <MaterialIcons name="more-vert" size={24} color="#fff" />
     </TouchableOpacity>
   );
@@ -633,7 +881,7 @@ export default function VentaScreen({ navigation, route }) {
     }
 
     navigation.setOptions({
-      headerStyle: { backgroundColor: "#4CAF50" },
+      headerStyle: { backgroundColor: theme.primary },
       headerTintColor: "#fff",
       headerRight: () => (
         <>
@@ -663,9 +911,12 @@ export default function VentaScreen({ navigation, route }) {
               !dialogPrintVisible)) && (
             <>
               <TouchableOpacity
-                disabled={isSharingRef.current}
+                disabled={isSharingRef.current || pendingValidations > 0}
                 onPress={handleShare}
-                style={{ opacity: isSharingRef.current ? 0.4 : 1 }}
+                style={{
+                  opacity:
+                    isSharingRef.current || pendingValidations > 0 ? 0.4 : 1,
+                }}
               >
                 <MaterialIcons
                   name={tiempoSeleccionado?.id > 0 ? "share" : "save"}
@@ -676,56 +927,34 @@ export default function VentaScreen({ navigation, route }) {
               </TouchableOpacity>
             </>
           )}
-          {/* Menú anclado al botón visible */}
-          <Menu
+          {/* Menú contextual (Dropdown en web, Bottom Sheet en móvil) */}
+          <VentaMenuModal
             visible={menuVisibleHeader}
-            onDismiss={closeMenuHeader}
+            onClose={closeMenuHeader}
             anchor={MenuAnchor}
-            contentStyle={{ backgroundColor: "white", marginRight: 15 }} // Fondo blanco
-          >
-            {/* {tiempoSeleccionado && tiempoSeleccionado.id > 0 && ( */}
-            <Menu.Item
-              onPress={() => {
-                closeMenuHeader();
-                handleNuevoTiempo();
-              }}
-              title="Nuevo Tiempo"
-              titleStyle={{ color: "green" }}
-            />
-            {/* )} */}
-            <Menu.Item
-              onPress={() => {
-                closeMenuHeader();
-                setDialogPrecargarVisible(true);
-                handleNuevoTiempo();
-                if (tiempoSeleccionado !== null) {
-                  setCodigo(String(tiempoSeleccionado.id));
-                }
-              }}
-              title="Pre Cargar"
-              titleStyle={{ color: "#000" }} // Texto negro opcional
-            />
-
-            {tiempoSeleccionado == null && (
-              <Menu.Item
-                onPress={openDialogCategorias}
-                title="Categorías Predeterminadas"
-                titleStyle={{ color: "#000" }}
-              />
-            )}
-            {tiempoSeleccionado &&
-              tiempoSeleccionado.id > 0 &&
-              tiempoSeleccionado.status === 201 && (
-                <Menu.Item
-                  onPress={() => {
-                    closeMenuHeader();
-                    handleBorrarTiempo(tiempoSeleccionado.id);
-                  }}
-                  title="Borrar Tiempo"
-                  titleStyle={{ color: "red" }}
-                />
-              )}
-          </Menu>
+            tiempoSeleccionado={tiempoSeleccionado}
+            onNuevoTiempo={handleNuevoTiempo}
+            onPreCargar={() => {
+              setDialogPrecargarVisible(true);
+              handleNuevoTiempo();
+              if (tiempoSeleccionado !== null) {
+                setCodigo(String(tiempoSeleccionado.id));
+              }
+            }}
+            onCategorias={() => {
+              if (galloTourStepRef.current === 2) {
+                handleGalloStep2To3();
+              } else {
+                openDialogCategorias();
+              }
+            }}
+            onBorrarTiempo={() => {
+              if (tiempoSeleccionado?.id) {
+                handleBorrarTiempo(tiempoSeleccionado.id);
+              }
+            }}
+            menuCategoriasItemRef={menuCategoriasItemRef}
+          />
         </>
       ),
     });
@@ -738,13 +967,20 @@ export default function VentaScreen({ navigation, route }) {
     isSharing,
     tiempo,
     dialogPrintVisible,
+    pendingValidations,
+    theme,
+    galloTourStep,
   ]);
 
   const handleNuevoTiempo = async (id) => {
     limpiarDespuesDeImprimir(true);
     setMostrarCampos(true);
     setcamposBloqueados(false);
+    setIsHeaderCollapsed(false);
     setTiempoSeleccionado(null);
+    setIdTicketRechazado(null);
+    // Limpiar keys de Gallo Tapado al iniciar nuevo tiempo
+    galloTapadoKeysRef.current = new Set();
   };
 
   // function convertirFecha(fechaPreCarga) {
@@ -805,8 +1041,9 @@ export default function VentaScreen({ navigation, route }) {
           };
         }
 
-        agrupados[numero].monto += monto;
-        agrupados[numero].montoReventado += montoReventado;
+        // Forzamos suma numérica para evitar concatenación de strings
+        agrupados[numero].monto += Number(monto || 0);
+        agrupados[numero].montoReventado += Number(montoReventado || 0);
 
         // Si al menos uno es reventado, se marca como true
         if (reventado) {
@@ -827,18 +1064,20 @@ export default function VentaScreen({ navigation, route }) {
           };
     });
 
-    //Aquí sumás los montos normales
-    const totalNormal = items.reduce((acc, item) => acc + item.monto, 0);
-
-    //Aquí sumás los montos normales
-    const totalReventados = items.reduce(
-      (acc, item) => acc + item.montoReventado,
+    // 🔴 Aseguramos sumas numéricas en los reductores
+    const totalNormal = items.reduce(
+      (acc, item) => acc + Number(item.monto || 0),
       0,
     );
 
-    //Aquí sumás los montos normales + reventados
+    const totalReventados = items.reduce(
+      (acc, item) => acc + Number(item.montoReventado || 0),
+      0,
+    );
+
     const totalTotal = items.reduce(
-      (acc, item) => acc + item.monto + item.montoReventado,
+      (acc, item) =>
+        acc + Number(item.monto || 0) + Number(item.montoReventado || 0),
       0,
     );
 
@@ -850,63 +1089,45 @@ export default function VentaScreen({ navigation, route }) {
   };
 
   const [restringidosDisponibles, setRestrigosDisponibles] = useState([]);
-  const handleMuestraRestringidosDisponibles = async (resultado) => {
-    //const tiemposVendidos = tiemposAnteriores; // fallback al estado
+  const handleMuestraRestringidosDisponibles = async () => {
+    try {
+      setLoading(true);
+      const drawCategoryId = mSorteo.id;
 
-    const tiemposVendidos = tiemposAnteriores.filter(
-      (item) => item.status === 201,
-    );
+      const url = `${backend_url}/api/v2/restrictedNumbers/status?drawCategoryId=${drawCategoryId}&token=${userData.token}`;
 
-    const setting = userData.settings.find(
-      (s) => s.porcentaje_reventado_restringido !== undefined,
-    );
-    const porcentaje_reventado_restringido = setting
-      ? parseFloat(setting.porcentaje_reventado_restringido)
-      : 100; // valor por defecto si no se encuentra
+      const response = await fetch(url);
+      const data = await response.json();
 
-    const nuevoArray = [];
-    const numerosAgregados = new Set();
+      if (data && data.rules) {
+        // Agrupar por número y quedarse con el de menor monto disponible
+        const expandedRules = expandRestrictedRules(data.rules, "number");
+        const groupedRules = expandedRules.reduce((acc, rule) => {
+          const num = rule.number;
+          if (!acc[num] || rule.available < acc[num].available) {
+            acc[num] = rule;
+          }
+          return acc;
+        }, {});
 
-    await fetchRestringidosBySorteoID();
-
-    for (const restriccion of mSorteo.restringidos) {
-      const numeros = restriccion.restricted.split(",");
-
-      for (const numero of numeros) {
-        const numeroLimpio = numero.trim();
-
-        if (numerosAgregados.has(numeroLimpio)) {
-          continue;
-        }
-
-        const [allowRestringido, montoDisponible] = allowRestringidoFunction(
-          numeroLimpio,
-          0,
-          items,
-          tiemposVendidos,
-        );
-
-        const [allowRestringidoReventado, montoDisponibleReventado] =
-          allowRestringidoReventadoFunction(
-            numeroLimpio,
-            0,
-            porcentaje_reventado_restringido,
-            items,
-            tiemposVendidos,
-          );
-
-        nuevoArray.push({
-          numero: numeroLimpio,
-          permitido: allowRestringido,
-          monto: Math.max(0, montoDisponible),
-          rev_permitido: allowRestringidoReventado,
-          rev_monto: montoDisponibleReventado,
-        });
-        numerosAgregados.add(numeroLimpio);
+        const rules = Object.values(groupedRules).map((rule) => ({
+          numero: rule.number,
+          monto: rule.available,
+          scope: rule.scope,
+          rev_monto: 0,
+        }));
+        setRestrigosDisponibles(rules);
+      } else {
+        setRestrigosDisponibles([]);
       }
+
+      setRestringidosModalVisible(true);
+    } catch (error) {
+      console.error("Error fetching restricted status:", error);
+      showSnackbar("Error al obtener números restringidos", 3);
+    } finally {
+      setLoading(false);
     }
-    setRestrigosDisponibles(nuevoArray); // ✅ guardar en el estado
-    setRestringidosModalVisible(true);
   };
 
   const handlePreCargaTiempo = async (codigo) => {
@@ -915,17 +1136,30 @@ export default function VentaScreen({ navigation, route }) {
     console.log("tiempoSeleccionado precargar", tiempoSeleccionado);
 
     if (tiempoSeleccionado != null) {
+      setDialogPrecargarVisible(false);
+      setCodigo("");
+
       tiempoRef.current = {
         ...tiempoRef.current,
         numbers: [...tiempoSeleccionado.numbers],
         clientName: tiempoSeleccionado.clientName,
       };
       tiempoNumerosBackup = tiempoSeleccionado;
-      const resultado = await inicializarYProcesar(tiempoRef.current);
-      if (!resultado) {
-        return; // ⛔ No continúa si hay errores
-      }
-      setDialogPrecargarVisible(false);
+
+      setPendingValidations((prev) => prev + 1);
+
+      validationPromiseRef.current = validationPromiseRef.current.then(
+        async () => {
+          try {
+            const resultado = await inicializarYProcesar(tiempoRef.current);
+            if (resultado) {
+              // El proceso interno ya dispara setItems y actualizarMontoNumerosEnTiempo
+            }
+          } finally {
+            setPendingValidations((prev) => prev - 1);
+          }
+        },
+      );
     } else {
       showSnackbar("⚠️ Tiempo a precargar no encontrado.", 3);
     }
@@ -995,8 +1229,7 @@ export default function VentaScreen({ navigation, route }) {
         return;
       }
 
-      const sleep = (ms) =>
-        new Promise((resolve) => window.setTimeout(resolve, ms));
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       let tiempoSeleccionado;
       let intentos = 0;
       const maxIntentos = 20;
@@ -1069,7 +1302,13 @@ export default function VentaScreen({ navigation, route }) {
 
   const handleBorrarTiempo = async (id) => {
     showConfirm({
+      title: "CONFIRMAR ELIMINACIÓN",
       message: "¿Estás seguro de que deseas eliminar este ticket?",
+      confirmText: "ELIMINAR",
+      cancelText: "CANCELAR",
+      confirmColor: "#DC2626",
+      icon: "delete",
+      position: "top",
       onConfirm: () => fetchDeleteTiempo(id),
     });
   };
@@ -1078,14 +1317,25 @@ export default function VentaScreen({ navigation, route }) {
 
   const [modalVisible, setModalVisible] = useState(false);
 
-  const [sorteoNombre, setSorteoNombre] = useState("");
+  const [sorteoNombre, setSorteoNombre] = useState(() =>
+    mSorteo.id !== 0 ? mSorteo.name || "" : "",
+  );
   const [sorteoId, setSorteoId] = useState(null);
 
   const [menuVisible, setMenuVisible] = useState(false);
   const [limpiar, setLimpiar] = useState(true);
   const [reventar, setReventar] = useState(false);
   const [sorteo, setSorteo] = useState("");
-  const [fecha, setFecha] = useState(new Date()); // Siempre inicializa con un Date válido
+  const [fecha, setFecha] = useState(
+    () => mFechaSeleccionada.getFecha() || new Date(),
+  );
+
+  useEffect(() => {
+    if (fecha) {
+      mFechaSeleccionada.setFecha(fecha);
+    }
+  }, [fecha]);
+
   const [monto, setMonto] = useState("");
   const [numero, setNumero] = useState("");
   const [montoDisponible, setMontoDisponible] = useState("");
@@ -1097,10 +1347,12 @@ export default function VentaScreen({ navigation, route }) {
   const [showPicker, setShowPicker] = useState(false);
   const [mostrarCampos, setMostrarCampos] = useState(true);
   const [camposBloqueados, setcamposBloqueados] = useState(false);
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
 
   const numeroRef = useRef(null);
   const montoRef = useRef(null);
   const montoRevRef = useRef(null);
+  const clientNameRef = useRef(null);
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -1109,8 +1361,6 @@ export default function VentaScreen({ navigation, route }) {
     setShowPicker(false);
     if (selectedDate) setFecha(selectedDate);
   };
-
-  const [items, setItems] = useState([]);
 
   //const [menuVisibleHeader, setMenuVisibleHeader] = useState(false);
   //const openMenu = () => setMenuVisibleHeader(true);
@@ -1175,6 +1425,7 @@ export default function VentaScreen({ navigation, route }) {
 
   const [itemAEliminar, setItemAEliminar] = useState(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
+  const [confirmVaciarVisible, setConfirmVaciarVisible] = useState(false);
 
   // const eliminarItem = () => {
   //   setItems((prevItems) =>
@@ -1187,6 +1438,9 @@ export default function VentaScreen({ navigation, route }) {
     // Elimina el item de la lista
 
     if (!item) return; // 🔒 protección
+
+    // Limpiar del Set de Gallo Tapado si aplica
+    galloTapadoKeysRef.current.delete(item.key);
 
     const nuevosItems = items.filter((i) => i.key !== item.key);
     setItems(nuevosItems);
@@ -1284,34 +1538,128 @@ export default function VentaScreen({ navigation, route }) {
   };
 
   const handleSubmitReventar = (event) => {
-    const submitReventar = async () => {
-      //let montoReventado = parseInt(montoReventado, 10);
-      const [currentItems, resultIsAllowedFromMethod] =
-        await verificaRestringidosYAgregaNumero(
-          monto,
-          numero,
-          reventar,
-          montoReventado,
-          items,
-          tiemposAnteriores,
-        );
-
-      // Paso 6: Actualizar estado final
-      setItems(currentItems);
-      const nuevosMontoNumeros = currentItems.map((item) => ({
-        monto: item.monto,
-        numero: item.numero,
-        reventado: item.reventado,
-        montoReventado: item.montoReventado,
-      }));
-      actualizarMontoNumerosEnTiempo(nuevosMontoNumeros);
-    };
     if (numero.length === 0) {
       showSnackbar("Debe ingresar un número válido.", 3);
       numeroRef.current.focus();
       return;
     }
-    submitReventar();
+
+    const mMonto = monto;
+    const mNumero = numero;
+    const mReventar = reventar;
+    const mMontoReventado = montoReventado;
+
+    // 2. Limpiar inputs síncronamente (igual que submitNumero)
+    setNumero("");
+    if (!isMontoLocked) {
+      setMonto("");
+      montoRef.current?.focus();
+    } else if (!isMontoRevLocked) {
+      setMontoReventado("");
+      montoRevRef.current?.focus();
+    } else {
+      numeroRef.current?.focus();
+    }
+    if (!isMontoRevLocked) {
+      setMontoReventado("");
+    }
+
+    // 3. Inserción Optimista usando la COLA síncrona
+    const { updatedItems: optimisticItems, key } = addNumeroToListAdapter(
+      [...itemsQueueRef.current],
+      mMonto,
+      mNumero,
+      mReventar,
+      mMontoReventado,
+      true, // isValidating: true
+    );
+    itemsQueueRef.current = optimisticItems; // Actualización inmediata
+    setItems([...optimisticItems]); // Reflejo en UI
+
+    setPendingValidations((prev) => prev + 1); // Correcto: incrementar pendientes
+
+    validationPromiseRef.current = validationPromiseRef.current.then(
+      async () => {
+        try {
+          const targetItemInQueue = itemsQueueRef.current.find(
+            (i) => i.key === key,
+          );
+          const totalMontoProposed = targetItemInQueue
+            ? targetItemInQueue.monto
+            : mMonto;
+          const totalMontoRevProposed = targetItemInQueue
+            ? targetItemInQueue.montoReventado
+            : 0;
+
+          const currentSnapshot = itemsQueueRef.current.filter(
+            (i) => i.key !== key,
+          );
+
+          const [finalItems, isValid] = await verificaRestringidosYAgregaNumero(
+            totalMontoProposed,
+            mNumero,
+            mReventar,
+            totalMontoRevProposed,
+            currentSnapshot,
+            tiemposAnteriores,
+          );
+
+          if (isValid) {
+            const itemValidado = finalItems.find((i) => i.key === key);
+
+            // Actualización Síncrona de la cola
+            itemsQueueRef.current = itemsQueueRef.current.map((i) =>
+              i.key === key
+                ? { ...i, ...itemValidado, isValidating: false }
+                : i,
+            );
+
+            setItems([...itemsQueueRef.current]);
+
+            // Actualizar ticket oficial
+            const validados = itemsQueueRef.current.filter(
+              (i) => !i.isValidating,
+            );
+            actualizarMontoNumerosEnTiempo(
+              validados.map((v) => ({
+                monto: v.monto,
+                numero: v.numero,
+                reventado: v.reventado,
+                montoReventado: v.montoReventado,
+              })),
+            );
+          } else {
+            // Actualización Síncrona de la cola
+            itemsQueueRef.current = itemsQueueRef.current.filter(
+              (i) => i.key !== key,
+            );
+            setItems([...itemsQueueRef.current]);
+
+            // Actualizar ticket oficial (quitando el restringido)
+            const validados = itemsQueueRef.current.filter(
+              (i) => !i.isValidating,
+            );
+            actualizarMontoNumerosEnTiempo(
+              validados.map((v) => ({
+                monto: v.monto,
+                numero: v.numero,
+                reventado: v.reventado,
+                montoReventado: v.montoReventado,
+              })),
+            );
+          }
+        } catch (error) {
+          console.error("Error validación reventado:", error);
+          setItems((prev) => {
+            const nextItems = prev.filter((i) => i.key !== key);
+            itemsQueueRef.current = nextItems;
+            return nextItems;
+          });
+        } finally {
+          setPendingValidations((prev) => prev - 1);
+        }
+      },
+    );
   };
 
   const fetchSorteos = async (sorteoSeleccionado) => {
@@ -1362,7 +1710,7 @@ export default function VentaScreen({ navigation, route }) {
         tiempoSeleccionado !== null
           ? tiempoSeleccionado
           : tiempoAImprimirRef.current;
-      if (Platform.OS === "android") {
+      if (Platform.OS === "android" || Platform.OS === "ios") {
         const mac = ticketProfile.lastPrinterMacAddress;
         try {
           await PrinterUtils.connectToDevice(mac);
@@ -1377,7 +1725,7 @@ export default function VentaScreen({ navigation, route }) {
                 resolve();
               }
             });
-            window.setTimeout(() => {
+            setTimeout(() => {
               reject(new Error("Tiempo de escaneo agotado"));
             }, 10000);
           });
@@ -1412,7 +1760,7 @@ export default function VentaScreen({ navigation, route }) {
         }
 
         if (!isWebMobile()) {
-          window.setTimeout(() => {
+          setTimeout(() => {
             setDialogPrintVisible(false);
           }, 100);
         }
@@ -1490,29 +1838,52 @@ export default function VentaScreen({ navigation, route }) {
         //const userDataUpdated = await handleLogin();
         //userData.token = userDataUpdated.token;
 
-        ejecutadoPorRestringidoDialogRef.current = false;
-        tiempoNumerosBackup = tiempoRef.current;
-        const resultado = await inicializarYProcesar(tiempoNumerosBackup);
-        if (!resultado) {
-          return; // ⛔ No continúa si hay errores
-        }
+        // 🛡️ MODIFICACIÓN: Eliminamos la re-validación pesada de inicializarYProcesar
+        // porque el Backend ya valida y nosotros validamos optimistamente al insertar.
+
+        // Preparamos el ticket directamente con los números que están en la tabla
+        const numbersFinales = itemsQueueRef.current.map((i) => ({
+          monto: Number(i.monto),
+          numero: i.numero,
+          reventado: i.reventado,
+          montoReventado: Number(i.montoReventado || 0),
+        }));
+
+        const tiempoParaImprimir = {
+          ...tiempoRef.current,
+          drawDate: formatDate(fecha, "yyyy-MM-dd"),
+          userId: userData.id,
+          drawCategoryId: mSorteo.id,
+          numbers: numbersFinales,
+        };
+
         setLoading(true);
         const apkVersion =
           Constants.manifest?.version || Constants.expoConfig?.version;
-        const tiempoParaImprimir = resultado;
-        const url = `${backend_url}/api/ticket?token=${userData.token}`;
+        const url = idTicketRechazado
+          ? `${backend_url}/api/v2/tickets/${idTicketRechazado}/edit-restricted?token=${userData.token}`
+          : `${backend_url}/api/ticket?token=${userData.token}`;
+
+        const method = idTicketRechazado ? "PUT" : "POST";
+        const requestBody = idTicketRechazado
+          ? JSON.stringify({ numbers: tiempoParaImprimir.numbers })
+          : JSON.stringify(tiempoParaImprimir);
 
         const response = await fetch(url, {
-          method: "POST",
+          method: method,
           headers: {
-            //"x-access-token": `${token}`,
             "Content-Type": "application/json",
             "jj-apk-version": apkVersion,
           },
-          body: JSON.stringify(tiempoParaImprimir),
+          body: requestBody,
         });
 
-        result = await response.json();
+        const rawResult = await response.json();
+
+        // El endpoint viejo devuelve el ticket directo, el nuevo v2 lo devuelve en rawResult.ticket
+        result =
+          idTicketRechazado && rawResult.ticket ? rawResult.ticket : rawResult;
+
         if (!response.ok) {
           if (response.status === 403) {
             showSnackbar("⚠️ El usuario no tiene permisos.", 3);
@@ -1535,8 +1906,7 @@ export default function VentaScreen({ navigation, route }) {
         //   showSnackbar("El ticket se esta procesando", 2);
         // }
         // Reintentar hasta 3 veces si queueStatus sigue en "CRT"
-        const sleep = (ms) =>
-          new Promise((resolve) => window.setTimeout(resolve, ms));
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         let tiempoSeleccionado;
         let intentos = 0;
         const maxIntentos = 20;
@@ -1558,6 +1928,16 @@ export default function VentaScreen({ navigation, route }) {
               showSnackbar(`El sorteo se encuentra cerrado`, 3);
               break;
             }
+          }
+
+          if (queueStatus === "RJT") {
+            showSnackbar(
+              "Ticket rechazado por reglas de restricción. Por favor, edite los números e intente de nuevo.",
+              3,
+            );
+            setIdTicketRechazado(tiempoSeleccionado.id);
+            setLoading(false);
+            return;
           }
 
           if (queueStatus === "ERR") {
@@ -1588,6 +1968,7 @@ export default function VentaScreen({ navigation, route }) {
             tiempoParaImprimir.drawDate,
           );
         setLoading(false);
+        setIdTicketRechazado(null);
         showSnackbar("El ticket fue registrado correctamente.", 1);
         tiempoRef.current = tiempoParaImprimir;
         tiempoAImprimirRef.current = result;
@@ -1652,7 +2033,7 @@ export default function VentaScreen({ navigation, route }) {
     };
 
     // Pequeño retraso para asegurar el contexto correcto del intent
-    window.setTimeout(share, 100);
+    setTimeout(share, 100);
   }, [imageToShare]);
 
   useEffect(() => {
@@ -1824,6 +2205,9 @@ export default function VentaScreen({ navigation, route }) {
       setMontoReventado("");
       setMonto("");
       setNumero("");
+
+      // Limpiar keys de Gallo Tapado al limpiar el ticket
+      galloTapadoKeysRef.current = new Set();
     }
 
     //montoRef.current?.focus();
@@ -1833,6 +2217,7 @@ export default function VentaScreen({ navigation, route }) {
   const [isMontoRevLocked, setIsMontoRevLocked] = useState(false);
   const [shouldFocusMonto, setShouldFocusMonto] = useState(false);
   const [shouldFocusMontoRev, setShouldFocusMontoRev] = useState(false);
+  const [shouldFocusClientName, setShouldFocusClientName] = useState(false);
 
   // useEffect(() => {
   //   console.log("isMontoLocked", isMontoLocked);
@@ -1849,7 +2234,7 @@ export default function VentaScreen({ navigation, route }) {
   useEffect(() => {
     if (shouldFocusMonto) {
       requestAnimationFrame(() => {
-        window.setTimeout(() => {
+        setTimeout(() => {
           montoRef?.current?.focus();
           console.log("✔ focusing monto");
         }, 0);
@@ -1861,7 +2246,7 @@ export default function VentaScreen({ navigation, route }) {
   useEffect(() => {
     if (shouldFocusMontoRev) {
       requestAnimationFrame(() => {
-        window.setTimeout(() => {
+        setTimeout(() => {
           montoRevRef?.current?.focus();
           console.log("✔ focusing monto rev");
         }, 0);
@@ -1869,6 +2254,17 @@ export default function VentaScreen({ navigation, route }) {
       setShouldFocusMontoRev(false);
     }
   }, [shouldFocusMontoRev, isMontoRevLocked, reventar]);
+
+  useEffect(() => {
+    if (shouldFocusClientName && !isHeaderCollapsed) {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          clientNameRef?.current?.focus();
+        }, 50);
+      });
+      setShouldFocusClientName(false);
+    }
+  }, [shouldFocusClientName, isHeaderCollapsed]);
 
   function getMontoPorNumero(items, numero) {
     return items?.reduce((sum, item) => {
@@ -2085,42 +2481,55 @@ export default function VentaScreen({ navigation, route }) {
     currentItems,
     monto,
     numero,
-    reventado,
+    reventar,
     montoReventado,
+    isValidating = false,
   ) => {
     const existingItemIndex = currentItems.findIndex(
-      (item) => item.numero === numero,
+      (item) => String(item.numero) === String(numero),
     );
     let updatedItems = [...currentItems];
+    let affectedKey = "";
 
     if (existingItemIndex !== -1) {
-      updatedItems[existingItemIndex].monto = (
-        parseInt(updatedItems[existingItemIndex].monto) + parseInt(monto)
-      ).toString();
+      const existingItem = updatedItems[existingItemIndex];
+      affectedKey = existingItem.key;
 
-      if (reventado) {
-        updatedItems[existingItemIndex].montoReventado = (
-          parseInt(updatedItems[existingItemIndex].montoReventado) +
-          parseInt(montoReventado)
+      const updatedItem = {
+        ...existingItem,
+        monto: (parseInt(existingItem.monto) + parseInt(monto)).toString(),
+        isValidating,
+      };
+
+      if (reventar) {
+        updatedItem.montoReventado = (
+          parseInt(existingItem.montoReventado || 0) +
+          parseInt(montoReventado || 0)
         ).toString();
-        updatedItems[existingItemIndex].reventado = reventado;
+        updatedItem.reventado = true;
       }
+
+      updatedItems[existingItemIndex] = updatedItem;
 
       // Mover al principio
       const itemToMove = updatedItems.splice(existingItemIndex, 1)[0];
       updatedItems.unshift(itemToMove);
     } else {
+      affectedKey = generateKey();
       const newItem = {
-        key: generateKey(),
-        monto: parseInt(monto, 10),
+        key: affectedKey,
+        monto: parseInt(monto, 10).toString(),
         numero: numero.toString(),
-        reventado: reventado,
-        montoReventado: reventado ? parseInt(montoReventado, 10) : 0,
+        reventado: reventar,
+        montoReventado: reventar
+          ? parseInt(montoReventado, 10).toString()
+          : "0",
+        isValidating,
       };
       updatedItems = [newItem, ...updatedItems];
     }
 
-    return updatedItems;
+    return { updatedItems, key: affectedKey };
   };
 
   function generateKey() {
@@ -2365,6 +2774,111 @@ export default function VentaScreen({ navigation, route }) {
     }
   }
 
+  /**
+   * Verifica silenciosamente si un numero esta permitido (sin mostrar dialogs ni snackbars).
+   * Valida llamando a /api/v2/restrictedNumbers/validate tal como en verificaRestringidosYAgregaNumero.
+   * Usado internamente por Gallo Tapado para elegir candidatos validos.
+   */
+  async function esNumeroPermitido(
+    numero,
+    monto,
+    montoReventado,
+    esReventado,
+    currentItems,
+    tiemposAnteriores,
+  ) {
+    let updatedItems = currentItems ? [...currentItems] : [...items];
+
+    const proposedNumbersMap = new Map();
+    updatedItems.forEach((item) => {
+      proposedNumbersMap.set(String(item.numero), {
+        numero: String(item.numero),
+        monto: Number(item.monto),
+        reventado: item.reventado || false,
+        montoReventado: item.montoReventado || 0,
+      });
+    });
+
+    const parsedNumero = String(numero);
+    if (proposedNumbersMap.has(parsedNumero)) {
+      const existing = proposedNumbersMap.get(parsedNumero);
+      existing.monto += Number(monto);
+      if (esReventado) {
+        existing.reventado = true;
+        existing.montoReventado += Number(montoReventado);
+      }
+    } else {
+      proposedNumbersMap.set(parsedNumero, {
+        numero: parsedNumero,
+        monto: Number(monto),
+        reventado: esReventado,
+        montoReventado: Number(montoReventado),
+      });
+    }
+
+    const proposedNumbers = Array.from(proposedNumbersMap.values());
+
+    try {
+      const url = `${backend_url}/api/v2/restrictedNumbers/validate?token=${userData.token}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: userData?.id,
+          drawCategoryId: mSorteo.id,
+          numbers: proposedNumbers,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!result.valid && result.violations && result.violations.length > 0) {
+        // Si hay alguna violacion relacionada con el numero candidato
+        const hasViolation = result.violations.some(
+          (v) => String(v.number) === String(numero),
+        );
+        if (hasViolation) {
+          return false;
+        }
+      }
+
+      if (esReventado && mSorteo.useReventado !== true) {
+        return false;
+      }
+
+      // Validacion de cliente adicional como respaldo
+      const [isAllowedNormal] = allowRestringidoFunction(
+        numero,
+        monto,
+        currentItems,
+        tiemposAnteriores,
+      );
+      if (!isAllowedNormal) return false;
+
+      if (esReventado && montoReventado > 0) {
+        const porcentajeReventado = settingPorcentakeRevRestringido
+          ? settingPorcentakeRevRestringido.porcentaje_reventado_restringido
+          : 100;
+        const [isAllowedRev] = allowRestringidoReventadoFunction(
+          numero,
+          montoReventado,
+          porcentajeReventado,
+          currentItems,
+          tiemposAnteriores,
+        );
+        if (!isAllowedRev) return false;
+      }
+
+      return true;
+    } catch (e) {
+      console.error(
+        "Error al validar con api/v2/restrictedNumbers/validate en esNumeroPermitido:",
+        e,
+      );
+      return false;
+    }
+  }
+
   const inicializarYProcesar = async (tiempoNumerosBackup) => {
     try {
       setLoading(true); // Mostrar loader
@@ -2437,11 +2951,16 @@ export default function VentaScreen({ navigation, route }) {
         // Si la validación falló y no lo agregó
         if (resultIsAllowedFromMethod === false) {
           isAllowed = false;
+        } else {
+          // Actualización en tiempo real para procesos largos (Pre-carga/Cambio sorteo)
+          itemsQueueRef.current = currentItems;
+          setItems([...currentItems]);
         }
       }
 
       // Paso 6: Actualizar estado final
-      setItems(currentItems);
+      itemsQueueRef.current = currentItems;
+      setItems([...currentItems]);
       const nuevosMontoNumeros = currentItems
         .map((item) => ({
           monto: item.monto,
@@ -2479,7 +2998,34 @@ export default function VentaScreen({ navigation, route }) {
   };
 
   useEffect(() => {
-    if (!fecha || !sorteoId || !userData?.id) return;
+    if (!fecha || !userData?.id) return;
+
+    mFechaSeleccionada.setFecha(fecha);
+
+    if (mSorteo.id !== 0 && !isAvailableOn(mSorteo, fecha)) {
+      resetSorteoSingleton(mSorteo);
+      setSorteoId(null);
+      setSorteoNombre("");
+      setUseReventado(false);
+      setReventar(false);
+      setMontoReventado("");
+      setTiemposAnteriores([]);
+      setIsHeaderCollapsed(false);
+      setTiempo((prev) => ({
+        ...prev,
+        drawCategoryId: 0,
+        drawDate: formatDate(fecha, "yyyy-MM-dd"),
+      }));
+      return;
+    }
+
+    if (!sorteoId) return;
+
+    // 🛡️ PROTECCIÓN: Si hay validaciones en curso, no podemos inicializar y borrar todo
+    if (pendingValidations > 0) {
+      console.log("⚠️ Postergando inicialización: validaciones pendientes");
+      return;
+    }
 
     async function execute() {
       ejecutadoPorRestringidoDialogRef.current = false;
@@ -2522,9 +3068,6 @@ export default function VentaScreen({ navigation, route }) {
     currentItems,
     tiemposVendidosExternos,
   ) {
-    let tiemposVendidos = tiemposVendidosExternos ?? tiemposAnteriores; // fallback al estado
-    tiemposVendidos = tiemposVendidos.filter((item) => item.status === 201);
-
     const setting = userData.settings.find(
       (s) => s.porcentaje_reventado_restringido !== undefined,
     );
@@ -2532,60 +3075,137 @@ export default function VentaScreen({ navigation, route }) {
       ? parseFloat(setting.porcentaje_reventado_restringido)
       : 100; // valor por defecto si no se encuentra
 
-    let [allowRestringido, montoDisponible] = allowRestringidoFunction(
-      numero,
-      monto,
-      currentItems,
-      tiemposVendidos,
-    );
-
-    if (montoDisponible < 0) montoDisponible = 0;
-
     let updatedItems = currentItems ? [...currentItems] : [...items];
-    if (allowRestringido) {
-      if (reventar) {
-        if (mSorteo.useReventado === true) {
-          let [allowRestringidoReventado, montoDisponibleReventado] =
-            allowRestringidoReventadoFunction(
-              numero,
-              montoReventado,
-              porcentaje_reventado_restringido,
-              currentItems,
-              tiemposVendidos,
-            );
 
-          if (montoDisponibleReventado < 0) montoDisponibleReventado = 0;
-          if (allowRestringidoReventado) {
-            updatedItems = txtNumeroDone(
-              updatedItems,
-              monto,
-              numero,
-              reventar,
-              montoReventado,
-            );
-          } else {
-            setAbiertoPorReventado(true);
-            await esperarConfirmacionDialog(numero, montoDisponibleReventado);
-            return [currentItems ?? items, false];
-          }
-        } else {
-          showSnackbar("El sorteo no admite reventados.", 3);
-        }
-      } else {
-        updatedItems = txtNumeroDone(
-          updatedItems,
-          monto,
-          numero,
-          reventar,
-          montoReventado,
-        );
+    // Preparar el arreglo concatenando los actuales + el nuevo para la API
+    const proposedNumbersMap = new Map();
+    updatedItems.forEach((item) => {
+      proposedNumbersMap.set(String(item.numero), {
+        numero: String(item.numero),
+        monto: Number(item.monto),
+        reventado: item.reventado || false,
+        montoReventado: item.montoReventado || 0,
+      });
+    });
+
+    const parsedNumero = String(numero);
+    if (proposedNumbersMap.has(parsedNumero)) {
+      const existing = proposedNumbersMap.get(parsedNumero);
+      existing.monto += Number(monto);
+      if (reventar) {
+        existing.reventado = true;
+        existing.montoReventado += Number(montoReventado);
       }
     } else {
-      setAbiertoPorReventado(false);
-      await esperarConfirmacionDialog(numero, montoDisponible);
+      proposedNumbersMap.set(parsedNumero, {
+        numero: parsedNumero,
+        monto: Number(monto),
+        reventado: reventar,
+        montoReventado: Number(montoReventado),
+      });
+    }
+
+    const proposedNumbers = Array.from(proposedNumbersMap.values());
+
+    try {
+      const url = `${backend_url}/api/v2/restrictedNumbers/validate?token=${userData.token}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: userData?.id,
+          drawCategoryId: mSorteo.id,
+          numbers: proposedNumbers,
+        }),
+      });
+
+      const result = await response.json();
+
+      // La API v2 ahora es la ÚNICA fuente de la verdad para todas las restricciones (normales y reventados)
+      if (!result.valid && result.violations && result.violations.length > 0) {
+        // Encontrar la violación más restrictiva
+        const violation = result.violations.reduce(
+          (min, v) => (v.limit < min.limit ? v : min),
+          result.violations[0],
+        );
+
+        // 🛡️ CRITICAL FIX: Solo bloquear si la violación es para el número que estamos validando ACTUALMENTE
+        // Si la violación es para OTRO número que ya estaba en la lista optimista,
+        // lo ignoramos aquí porque ese otro número tendrá su propio turno de validación en la cola.
+        if (String(violation.number) !== String(numero)) {
+          console.log(
+            `⚠️ Ignorando violación colateral del número ${violation.number} mientras se valida ${numero}`,
+          );
+          return [updatedItems, true]; // El número actual (numero) es válido por sí mismo
+        }
+
+        let amountAlreadyInCartNormal = 0;
+        let amountAlreadyInCartRev = 0;
+        const existingItem = updatedItems.find(
+          (i) => String(i.numero) === String(violation.number),
+        );
+        if (existingItem) {
+          amountAlreadyInCartNormal = Number(existingItem.monto);
+          amountAlreadyInCartRev = Number(existingItem.montoReventado) || 0;
+        }
+
+        const requestedAmount = violation.wouldBe - violation.current;
+        const proposedNormal = amountAlreadyInCartNormal + Number(monto);
+        const proposedRev = reventar
+          ? amountAlreadyInCartRev + Number(montoReventado)
+          : amountAlreadyInCartRev;
+
+        let isReventadoViolation = false;
+
+        if (violation.key && violation.key.toLowerCase().includes("rev")) {
+          isReventadoViolation = true;
+        } else if (
+          requestedAmount === proposedRev &&
+          requestedAmount !== proposedNormal
+        ) {
+          isReventadoViolation = true;
+        } else if (
+          requestedAmount === proposedNormal &&
+          requestedAmount !== proposedRev
+        ) {
+          isReventadoViolation = false;
+        } else {
+          isReventadoViolation = reventar ? true : false;
+        }
+
+        const amountAlreadyInCart = isReventadoViolation
+          ? amountAlreadyInCartRev
+          : amountAlreadyInCartNormal;
+        const disp = Math.max(
+          0,
+          violation.limit - violation.current - amountAlreadyInCart,
+        );
+
+        setAbiertoPorReventado(isReventadoViolation);
+        await esperarConfirmacionDialog(violation.number, disp);
+        return [currentItems ?? items, false];
+      }
+
+      if (reventar && mSorteo.useReventado !== true) {
+        showSnackbar("El sorteo no admite reventados.", 3);
+        return [currentItems ?? items, false];
+      }
+
+      const adapterResult = addNumeroToListAdapter(
+        updatedItems,
+        monto,
+        numero,
+        reventar,
+        montoReventado,
+      );
+      updatedItems = adapterResult.updatedItems;
+
+      return [updatedItems, true];
+    } catch (e) {
+      console.error("Error validando API v2:", e);
+      showSnackbar("Error al validar con el servidor. Intente de nuevo.", 3);
       return [currentItems ?? items, false];
     }
-    return [updatedItems ?? items, true];
   }
 
   const submitNumerov1 = async () => {
@@ -2636,10 +3256,7 @@ export default function VentaScreen({ navigation, route }) {
     }
   };
 
-  const submitNumero = async () => {
-    //const startTotal = global?.performance.now();
-    //console.log(`[⏱️ ${new Date().toLocaleTimeString()}] submitNumero → START`);
-
+  const submitNumero = () => {
     if (!reventar) {
       if (numero.length === 2) {
         if (monto.trim() === "" || numero.trim() === "") {
@@ -2647,55 +3264,128 @@ export default function VentaScreen({ navigation, route }) {
           return;
         }
 
-        //const t1 = global?.performance.now();
-        tiempoNumerosBackup = tiempoRef.current;
-        const nuevoNumero = {
-          monto: monto,
-          numero: numero,
-          reventado: false,
-          montoReventado: 0,
-        };
-        tiempoNumerosBackup.numbers.push(nuevoNumero);
-        ejecutadoPorRestringidoDialogRef.current = false;
-        //const t2 = global?.performance.now();
-        //console.log(`🧩 Preparar datos: ${(t2 - t1).toFixed(2)} ms`);
+        const mMonto = monto;
+        const mNumero = numero;
 
-        //const t3 = global?.performance.now();
-        const [currentItems] = await verificaRestringidosYAgregaNumero(
-          monto,
-          numero,
+        // 1. Capturar estado previo para posible reversión
+        const previousItemsActual = [...items];
+
+        // 2. Limpiar inputs síncronamente
+        setNumero("");
+        if (!isMontoLocked) {
+          setMonto("");
+          montoRef.current?.focus();
+        } else {
+          numeroRef.current?.focus();
+        }
+        if (!isMontoRevLocked) {
+          setMontoReventado("");
+        }
+
+        // 3. Inserción Optimista usando la COLA síncrona como base (Evita borrar ingresos rápidos)
+        const { updatedItems: optimisticItems, key } = addNumeroToListAdapter(
+          [...itemsQueueRef.current],
+          mMonto,
+          mNumero,
           false,
           0,
-          items,
-          tiemposAnteriores,
+          true, // isValidating: true
         );
-        //const t4 = global?.performance.now();
-        // console.log(
-        //   `⚙️ verificaRestringidosYAgregaNumero: ${(t4 - t3).toFixed(2)} ms`,
-        // );
+        itemsQueueRef.current = optimisticItems; // Actualización inmediata síncrona
+        setItems([...optimisticItems]); // Reflejo en UI
+        ejecutadoPorRestringidoDialogRef.current = false;
 
-        //const t5 = global?.performance.now();
-        setItems(currentItems);
-        //const t6 = global?.performance.now();
-        //console.log(`🧠 setItems (trigger render): ${(t6 - t5).toFixed(2)} ms`);
+        setPendingValidations((prev) => prev + 1);
 
-        //const t7 = global?.performance.now();
-        const nuevosMontoNumeros = currentItems.map((item) => ({
-          monto: item.monto,
-          numero: item.numero,
-          reventado: item.reventado,
-          montoReventado: item.montoReventado,
-        }));
-        actualizarMontoNumerosEnTiempo(nuevosMontoNumeros);
-        //const t8 = global?.performance.now();
-        // console.log(
-        //   `📦 actualizarMontoNumerosEnTiempo: ${(t8 - t7).toFixed(2)} ms`,
-        // );
+        // 4. Cola de validación
+        validationPromiseRef.current = validationPromiseRef.current.then(
+          async () => {
+            try {
+              // Obtener el estado actual del ítem en la cola (que ya tiene el monto acumulado)
+              const targetItemInQueue = itemsQueueRef.current.find(
+                (i) => i.key === key,
+              );
+              const totalMontoProposed = targetItemInQueue
+                ? targetItemInQueue.monto
+                : mMonto;
+              const totalMontoRevProposed = targetItemInQueue
+                ? targetItemInQueue.montoReventado
+                : 0;
 
-        //const total = global?.performance.now() - startTotal;
-        // console.log(
-        //   `[✅ ${new Date().toLocaleTimeString()}] submitNumero → FIN — TOTAL: ${total.toFixed(2)} ms`,
-        // );
+              // Snapshot del resto de los items (excluyendo el que estamos validando)
+              const currentSnapshot = itemsQueueRef.current.filter(
+                (i) => i.key !== key,
+              );
+
+              const [finalItems, isValid] =
+                await verificaRestringidosYAgregaNumero(
+                  totalMontoProposed,
+                  mNumero,
+                  false,
+                  totalMontoRevProposed,
+                  currentSnapshot,
+                  tiemposAnteriores,
+                );
+
+              if (isValid) {
+                // Éxito: Marcar como validado y actualizar montos finales
+                const itemValidado = finalItems.find((i) => i.key === key);
+
+                // Actualización Síncrona de la cola (Fuente de verdad inmediata)
+                itemsQueueRef.current = itemsQueueRef.current.map((i) =>
+                  i.key === key
+                    ? { ...i, ...itemValidado, isValidating: false }
+                    : i,
+                );
+
+                setItems([...itemsQueueRef.current]);
+
+                // Actualizar ticket oficial usando la cola ya sincronizada
+                const validados = itemsQueueRef.current.filter(
+                  (i) => !i.isValidating,
+                );
+                actualizarMontoNumerosEnTiempo(
+                  validados.map((v) => ({
+                    monto: v.monto,
+                    numero: v.numero,
+                    reventado: v.reventado,
+                    montoReventado: v.montoReventado,
+                  })),
+                );
+              } else {
+                // Restricción detectada: Eliminar de la lista
+                // Actualización Síncrona de la cola
+                itemsQueueRef.current = itemsQueueRef.current.filter(
+                  (i) => i.key !== key,
+                );
+                setItems([...itemsQueueRef.current]);
+
+                // Actualizar ticket oficial
+                const validados = itemsQueueRef.current.filter(
+                  (i) => !i.isValidating,
+                );
+                actualizarMontoNumerosEnTiempo(
+                  validados.map((v) => ({
+                    monto: v.monto,
+                    numero: v.numero,
+                    reventado: v.reventado,
+                    montoReventado: v.montoReventado,
+                  })),
+                );
+              }
+            } catch (error) {
+              console.error("Error en validación de número:", error);
+              // En caso de error técnico, mejor revertir por seguridad
+              setItems((prev) => {
+                const nextItems = prev.filter((i) => i.key !== key);
+                itemsQueueRef.current = nextItems;
+                return nextItems;
+              });
+            } finally {
+              setPendingValidations((prev) => prev - 1);
+            }
+          },
+        );
       } else if (numero.length > 2) {
         setNumero("");
       }
@@ -2729,14 +3419,26 @@ export default function VentaScreen({ navigation, route }) {
     const fechaSelected = mFechaSeleccionada.getFecha();
     setFecha(fechaSelected);
 
+    if (mSorteo.id !== 0 && !isAvailableOn(mSorteo, fechaSelected)) {
+      resetSorteoSingleton(mSorteo);
+    }
+
     setTiempo((prev) => ({
       ...prev,
       drawDate: formatDate(fechaSelected, "yyyy-MM-dd"),
       drawCategoryId: mSorteo.id, // ✅ siempre usa el valor actualizado de mSorteo
     }));
 
-    if (mSorteo.id !== 0) {
+    if (mSorteo.id !== 0 && mSorteo.name && fechaSelected) {
       cargaSorteoSeleccionado();
+    } else {
+      setSorteoNombre("");
+      setSorteoId(null);
+      setUseReventado(false);
+      setReventar(false);
+      setMontoReventado("");
+      setTiemposAnteriores([]);
+      setIsHeaderCollapsed(false);
     }
   }, [isFocused]);
 
@@ -2788,7 +3490,7 @@ export default function VentaScreen({ navigation, route }) {
 
         if (isNaN(montoReventadoNum) || !validateMonto(montoReventadoNum)) {
           showSnackbar("Debe ingresar un monto válido.", 3);
-          window.setTimeout(() => {
+          setTimeout(() => {
             reventarRef.current?.focus();
           }, 100);
           return;
@@ -2799,7 +3501,7 @@ export default function VentaScreen({ navigation, route }) {
             "El monto reventado no puede ser mayor al monto original.",
             3,
           );
-          window.setTimeout(() => {
+          setTimeout(() => {
             reventarRef.current?.focus();
           }, 100);
           return;
@@ -2817,45 +3519,88 @@ export default function VentaScreen({ navigation, route }) {
     return bodyContentMatch ? bodyContentMatch[1] : htmlString;
   };
 
-  const renderItem = ({ item }) => {
-    const content = (
-      <View style={styles.itemRowGeneral}>
-        <View style={styles.itemRow}>
-          <Text style={styles.itemLeft}>₡{item.monto}</Text>
+  const renderItem = ({ item, index }) => {
+    const isGalloTapado = galloTapadoKeysRef.current.has(item.key);
+    const numeroDisplay = isGalloTapado ? "🐓" : item.numero;
+    const normalVal = parseInt(item.monto, 10) || 0;
+    const revVal = item.reventado ? parseInt(item.montoReventado, 10) || 0 : 0;
+    const subtotal = normalVal + revVal;
 
-          {/* Contenedor con número y botón de eliminar */}
-          <View style={styles.rightRow}>
-            <Text style={styles.itemRight}>{item.numero}</Text>
-            {Platform.OS === "web" && tiempoSeleccionado == null && (
-              <TouchableOpacity
-                onPress={() => solicitarEliminarItem(item)}
-                style={styles.deleteIcon}
-              >
-                <MaterialIcons name="delete" size={22} color="red" />
-              </TouchableOpacity>
-            )}
+    const rowContent = (
+      <View style={[styles.tableRow, index % 2 === 1 && styles.tableRowAlt]}>
+        {/* Columna Nº con Badge Oscuro */}
+        <View style={styles.colNumero}>
+          <View
+            style={[
+              styles.numeroBadge,
+              isGalloTapado && styles.numeroBadgeGallo,
+            ]}
+          >
+            <Text style={styles.numeroBadgeText}>{numeroDisplay}</Text>
           </View>
         </View>
 
-        {item.reventado && (
-          <View style={styles.itemRowRev}>
-            <Text style={styles.itemLeft}>₡{item.montoReventado}</Text>
-            <Text style={styles.itemRight}>REVENTADO</Text>
+        {/* Columna Normal */}
+        <View style={styles.colNormal}>
+          <Text style={styles.cellNormalText}>
+            ₡{normalVal.toLocaleString()}
+          </Text>
+        </View>
+
+        {/* Columna Reventado */}
+        {useReventado && (
+          <View style={styles.colReventado}>
+            {item.reventado && revVal > 0 ? (
+              <View style={styles.pillReventado}>
+                <Text style={styles.pillReventadoText}>
+                  ₡{revVal.toLocaleString()}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.cellEmptyText}>-</Text>
+            )}
           </View>
         )}
+
+        {/* Columna Subtotal */}
+        <View style={styles.colSubtotal}>
+          <Text style={styles.cellSubtotalText}>
+            ₡{subtotal.toLocaleString()}
+          </Text>
+        </View>
+
+        {/* Columna Acciones */}
+        <View style={styles.colActions}>
+          {item.isValidating ? (
+            <ActivityIndicator
+              size={18}
+              color={theme?.primary || "#1B8755"}
+              style={{ width: 18, height: 18 }}
+            />
+          ) : tiempoSeleccionado == null ? (
+            <TouchableOpacity
+              onPress={() => solicitarEliminarItem(item)}
+              style={styles.deleteButton}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <MaterialIcons name="delete-outline" size={20} color="#EF4444" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
     );
 
-    if (Platform.OS === "web") {
-      return <View style={styles.itemWrapper}>{content}</View>;
-    }
     return (
       <TouchableHighlight
-        onLongPress={() => solicitarEliminarItem(item)}
-        underlayColor="#eee"
-        disabled={tiempoSeleccionado !== null}
+        onLongPress={() =>
+          !item.isValidating &&
+          tiempoSeleccionado === null &&
+          solicitarEliminarItem(item)
+        }
+        underlayColor="#F1F5F9"
+        disabled={tiempoSeleccionado !== null || item.isValidating}
       >
-        {content}
+        {rowContent}
       </TouchableHighlight>
     );
   };
@@ -2897,137 +3642,215 @@ export default function VentaScreen({ navigation, route }) {
                 style={[styles.formContainer, isWeb && styles.webFormContainer]}
               >
                 {/* <ScrollView style={{ flex: 1 }}> */}
-                <View style={styles.formRow}>
-                  {/* <Button
-                    title="Forzar crash nativo"
-                    onPress={() => {
-                      try {
-                        throw new Error("Error JS de prueba");
-                      } catch (e) {
-                        crashlytics.recordError(
-                          new Error("Error JS de prueba"),
-                        );
-                      }
-                    }}
-                  /> */}
-
+                {!isWeb && isHeaderCollapsed && mostrarCampos ? (
                   <Pressable
-                    style={styles.inputSmallSorteo}
+                    style={styles.formCardSummary}
                     onPress={() => {
-                      setposisionSorteoModalAlaIzquierda(true);
-                      setModalVisible(true);
+                      montoRef.current?.blur();
+                      numeroRef.current?.blur();
+                      montoRevRef.current?.blur();
+                      Keyboard.dismiss();
+                      setIsHeaderCollapsed(false);
                     }}
-                    editable={!camposBloqueados}
-                    disabled={camposBloqueados}
                   >
-                    <Text style={{ color: sorteoNombre ? "#000" : "#aaa" }}>
-                      {sorteoNombre || "Sorteo"}
-                    </Text>
-                  </Pressable>
-                  {/* <SorteoSelectorModal
-                    visible={modalVisible}
-                    onClose={() => setModalVisible(false)}
-                    onSelect={(sorteo) => {
-                      Object.assign(mSorteo, sorteo); // ✅ Copia las propiedades sin reemplazar el objeto
+                    <View style={styles.summaryContentRow}>
+                      <Text
+                        style={[
+                          styles.summarySorteoText,
+                          !sorteoNombre && { color: "#94A3B8" },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {sorteoNombre || "Sin sorteo"}
+                      </Text>
 
-                      setSorteoId(mSorteo.id);
-                      setSorteoNombre(mSorteo.name);
-                      setUseReventado(mSorteo.useReventado);
-                      setReventar(false);
-                      setMontoReventado("");
-                      setTiempo((prev) => ({
-                        ...prev,
-                        sorteoId: sorteo.id,
-                      }));
-                    }}
-                    leftPosition={true}
-                  /> */}
+                      <Text style={styles.summaryDot}>•</Text>
 
-                  {Platform.OS === "web" ? (
-                    <View pointerEvents={camposBloqueados ? "none" : "auto"}>
-                      <DatePickerWeb
-                        value={fecha}
-                        editable={!camposBloqueados}
-                        disabled={camposBloqueados}
-                        onChange={(date) => {
-                          setFecha(date);
-                        }}
-                      />
+                      <Text style={styles.summaryDateText} numberOfLines={1}>
+                        {formattedDate || "Sin fecha"}
+                      </Text>
+
+                      <Text style={styles.summaryDot}>•</Text>
+
+                      <View style={styles.summaryClientWrap}>
+                        <MaterialIcons
+                          name="person-outline"
+                          size={14}
+                          color="#64748B"
+                        />
+                        <Text
+                          style={[
+                            styles.summaryClientText,
+                            !tiempo.clientName?.trim() &&
+                              styles.summaryClientPlaceholder,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {tiempo.clientName?.trim() || "Sin cliente"}
+                        </Text>
+                      </View>
                     </View>
-                  ) : (
-                    <>
+
+                    <View style={styles.summaryEditBadge}>
+                      <MaterialIcons name="edit" size={15} color="#475569" />
+                    </View>
+                  </Pressable>
+                ) : (
+                  <View style={styles.formCard}>
+                    {/* Fila Sorteo y Fecha */}
+                    <View style={styles.formRow}>
                       <Pressable
-                        onPress={() => setShowPicker(true)}
-                        style={styles.inputSmall}
+                        style={styles.selectorDropdown}
+                        onPress={() => {
+                          setposisionSorteoModalAlaIzquierda(true);
+                          setModalVisible(true);
+                        }}
                         editable={!camposBloqueados}
                         disabled={camposBloqueados}
                       >
-                        <Text>{formattedDate || "Selecciona fecha"}</Text>
+                        <View style={{ flex: 1, justifyContent: "center" }}>
+                          <Text
+                            style={[
+                              styles.selectorValue,
+                              !sorteoNombre && { color: "#94A3B8" },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {sorteoNombre || "Seleccionar Sorteo"}
+                          </Text>
+                        </View>
+                        <MaterialIcons
+                          name="arrow-drop-down"
+                          size={24}
+                          color="#64748B"
+                        />
                       </Pressable>
 
-                      {showPicker && (
-                        <DateTimePicker
-                          value={fecha}
-                          mode="date"
-                          display={
-                            Platform.OS === "android" ? "calendar" : "default"
-                          }
-                          onChange={handleDateChange}
-                        />
+                      {Platform.OS === "web" ? (
+                        <View
+                          style={{ flex: 1 }}
+                          pointerEvents={camposBloqueados ? "none" : "auto"}
+                        >
+                          <DatePickerWeb
+                            value={fecha}
+                            isDropdown={true}
+                            editable={!camposBloqueados}
+                            disabled={camposBloqueados}
+                            onChange={(date) => {
+                              if (date) {
+                                setFecha(date);
+                                mFechaSeleccionada.setFecha(date);
+                                setTiempo((prev) => ({
+                                  ...prev,
+                                  drawDate: formatDate(date, "yyyy-MM-dd"),
+                                }));
+                              }
+                            }}
+                          />
+                        </View>
+                      ) : (
+                        <Pressable
+                          onPress={() => setShowPicker(true)}
+                          style={styles.selectorDropdown}
+                          editable={!camposBloqueados}
+                          disabled={camposBloqueados}
+                        >
+                          <View style={{ flex: 1, justifyContent: "center" }}>
+                            <Text
+                              style={styles.selectorValue}
+                              numberOfLines={1}
+                            >
+                              {formattedDate || "Selecciona fecha"}
+                            </Text>
+                          </View>
+                          <MaterialIcons
+                            name="calendar-today"
+                            size={18}
+                            color="#64748B"
+                          />
+                        </Pressable>
                       )}
-                    </>
-                  )}
-                </View>
+                    </View>
 
-                <View pointerEvents={camposBloqueados ? "none" : "auto"}>
-                  <TextInput
-                    placeholder="Nombre Cliente"
-                    style={styles.input}
-                    value={tiempo.clientName}
-                    onChangeText={(text) => setClientName(text)}
-                    editable={!camposBloqueados}
+                    {/* Nombre Cliente */}
+                    <View
+                      style={{ marginTop: 8 }}
+                      pointerEvents={camposBloqueados ? "none" : "auto"}
+                    >
+                      <TextInput
+                        ref={clientNameRef}
+                        placeholder="Nombre Cliente (Opcional)"
+                        placeholderTextColor="#94A3B8"
+                        style={styles.clientInput}
+                        value={tiempo.clientName}
+                        onChangeText={(text) => setClientName(text)}
+                        editable={!camposBloqueados}
+                      />
+                    </View>
+                  </View>
+                )}
+
+                {Platform.OS !== "web" && (
+                  <DatePickerNativeModal
+                    visible={showPicker}
+                    value={fecha}
+                    onClose={() => setShowPicker(false)}
+                    onChange={(newDate) => {
+                      if (newDate) {
+                        setFecha(newDate);
+                        mFechaSeleccionada.setFecha(newDate);
+                        setTiempo((prev) => ({
+                          ...prev,
+                          drawDate: formatDate(newDate, "yyyy-MM-dd"),
+                        }));
+                      }
+                    }}
                   />
-                </View>
+                )}
 
                 {mostrarCampos && (
-                  <>
-                    {/* Switches */}
+                  <View style={styles.entryCard}>
+                    {/* Switches: Limpiar a la izquierda, Reventar a la derecha */}
                     <View style={styles.switchRowContainer}>
                       <Pressable
                         style={styles.switchRow}
                         onPress={() => setLimpiar(!limpiar)}
                       >
-                        <Text style={{ flex: 1 }}>Limpiar</Text>
-                        <Switch value={limpiar} onValueChange={setLimpiar} />
+                        <Text style={styles.switchLabel}>Limpiar</Text>
+                        <Switch
+                          value={limpiar}
+                          trackColor={{ false: "#CBD5E1", true: theme.primary }}
+                          thumbColor={limpiar ? "#fff" : "#f4f3f4"}
+                          onValueChange={setLimpiar}
+                        />
                       </Pressable>
 
-                      {/* <Text>Limpiar al imprimir</Text>
-        <Switch value={limpiar} onValueChange={setLimpiar} /> */}
-
                       {useReventado && (
-                        <>
-                          <Pressable
-                            style={styles.switchRowRev}
-                            onPress={() => handleReventarChange(!reventar)}
-                          >
-                            <Text style={{ flex: 1 }}>Reventar</Text>
-                            <Switch
-                              value={reventar}
-                              onValueChange={handleReventarChange}
-                            />
-                          </Pressable>
-
-                          {/* <Text>Reventar</Text>
-                <Switch
-                  value={reventar}
-                  onValueChange={handleReventarChange}
-                /> */}
-                        </>
+                        <Pressable
+                          style={styles.switchRowRev}
+                          onPress={() => handleReventarChange(!reventar)}
+                        >
+                          <Text style={styles.switchLabel}>Reventar</Text>
+                          <Switch
+                            value={reventar}
+                            trackColor={{
+                              false: "#CBD5E1",
+                              true: theme.primary,
+                            }}
+                            thumbColor={reventar ? "#fff" : "#f4f3f4"}
+                            onValueChange={handleReventarChange}
+                          />
+                        </Pressable>
                       )}
                     </View>
 
                     {/* Botón, Monto y Número en una fila */}
-                    <View style={styles.row}>
+                    <View
+                      style={[
+                        styles.row,
+                        !isWeb && !(useReventado && reventar) && { marginBottom: 0 },
+                      ]}
+                    >
                       <TouchableOpacity
                         style={styles.iconButton}
                         onPress={() => {
@@ -3063,12 +3886,22 @@ export default function VentaScreen({ navigation, route }) {
                         key="monto"
                         ref={montoRef}
                         placeholder="Monto"
+                        placeholderTextColor="#94A3B8"
                         style={[
                           styles.inputSmall,
                           { marginLeft: 8, minWidth: 70 },
+                          isMontoLocked && styles.inputSmallLocked,
                         ]}
                         value={monto}
+                        onFocus={() => {
+                          if (!isWeb) {
+                            setIsHeaderCollapsed(true);
+                          }
+                        }}
                         onChangeText={(text) => {
+                          if (!isWeb && !isHeaderCollapsed) {
+                            setIsHeaderCollapsed(true);
+                          }
                           // Permitir solo un "-" al inicio y dígitos
                           const sanitized = text.replace(/[^0-9-]/g, "");
                           const cleaned = sanitized.startsWith("-")
@@ -3115,12 +3948,16 @@ export default function VentaScreen({ navigation, route }) {
                       <TextInput
                         ref={numeroRef}
                         placeholder="Número"
+                        placeholderTextColor="#94A3B8"
                         style={[
                           styles.inputSmall,
                           { marginLeft: 8, minWidth: 70 },
                         ]}
                         value={numero}
                         onChangeText={(text) => {
+                          if (!isWeb && !isHeaderCollapsed) {
+                            setIsHeaderCollapsed(true);
+                          }
                           const cleaned = text
                             .replace(/[^0-9]/g, "")
                             .slice(0, 2);
@@ -3131,6 +3968,9 @@ export default function VentaScreen({ navigation, route }) {
                         blurOnSubmit={false}
                         maxLength={2}
                         onFocus={() => {
+                          if (!isWeb) {
+                            setIsHeaderCollapsed(true);
+                          }
                           const montoNum = parseInt(monto, 10);
                           if (
                             !monto ||
@@ -3182,7 +4022,7 @@ export default function VentaScreen({ navigation, route }) {
                                   "Debe ingresar un monto válido.",
                                   3,
                                 );
-                                window.setTimeout(() => {
+                                setTimeout(() => {
                                   reventarRef.current?.focus();
                                 }, 100);
                                 return;
@@ -3193,7 +4033,7 @@ export default function VentaScreen({ navigation, route }) {
                                   "El monto reventado no puede ser mayor al monto original.",
                                   3,
                                 );
-                                window.setTimeout(() => {
+                                setTimeout(() => {
                                   reventarRef.current?.focus();
                                 }, 100);
                                 return;
@@ -3209,50 +4049,24 @@ export default function VentaScreen({ navigation, route }) {
                               3,
                             );
                           }
-
-                          // if (numero.length === 2) {
-                          //   if (reventar) {
-                          //     reventarRef.current?.focus();
-                          //   } else {
-                          //     submitNumero();
-                          //   }
-                          // } else {
-                          //   showSnackbar(
-                          //     "Debe ingresar un número de 2 dígitos.",
-                          //     3,
-                          //   );
-                          // }
-
-                          // if (numero.length !== 2) {
-                          //   window.setTimeout(() => {
-                          //     numeroRef.current?.focus();
-                          //     showSnackbar(
-                          //       "Debe ingresar un número de 2 dígitos.",
-                          //       3,
-                          //     );
-                          //   }, 100);
-                          // } else {
-                          //   if (reventar) {
-                          //     reventarRef.current?.focus();
-                          //   } else {
-                          //     submitNumero();
-                          //   }
-                          // }
                         }}
                       />
                     </View>
                     {useReventado && reventar && (
-                      <View style={styles.row}>
+                      <View
+                        style={[
+                          styles.row,
+                          !isWeb && { marginBottom: 0, marginTop: 10 },
+                        ]}
+                      >
                         <TouchableOpacity
                           style={styles.iconButton}
                           onPress={() => {
                             if (isMontoRevLocked) {
                               setIsMontoRevLocked(false);
-                              //setShouldFocusMonto(true);
                               setMontoReventado("");
                               console.log("focusing monto rev onpress");
                               setShouldFocusMontoRev(true);
-                              //montoRevRef?.current?.focus();
                             } else {
                               const montoNum = parseInt(monto, 10);
                               const montoReventadoNum = parseInt(
@@ -3269,7 +4083,7 @@ export default function VentaScreen({ navigation, route }) {
                                     "El monto reventado no puede ser mayor al monto original.",
                                     3,
                                   );
-                                  window.setTimeout(() => {
+                                  setTimeout(() => {
                                     montoRevRef.current?.focus();
                                   }, 200);
                                   return;
@@ -3284,20 +4098,6 @@ export default function VentaScreen({ navigation, route }) {
                                 );
                                 montoRevRef?.current?.focus();
                               }
-
-                              // if (!isNaN(montoNum) || !validateMonto(montoNum)) {
-                              //   showSnackbar(
-                              //     "Debe ingresar un monto reventado válido.",
-                              //     3,
-                              //   );
-
-                              //   montoRevRef?.current?.focus();
-                              //   return;
-                              // } else {
-                              //   showSnackbar("entro al.", 3);
-                              //   setIsMontoRevLocked(true);
-                              //   numeroRef.current?.focus(); // Volver a poner el enfoque en el numero
-                              // }
                             }
                           }}
                         >
@@ -3311,9 +4111,17 @@ export default function VentaScreen({ navigation, route }) {
                         <TextInput
                           ref={montoRevRef}
                           placeholder="Reventar"
-                          style={[styles.inputSmall, { marginLeft: 8 }]}
+                          placeholderTextColor="#94A3B8"
+                          style={[
+                            styles.inputSmall,
+                            { marginLeft: 8 },
+                            isMontoRevLocked && styles.inputSmallLocked,
+                          ]}
                           value={montoReventado}
                           onChangeText={(text) => {
+                            if (!isWeb && !isHeaderCollapsed) {
+                              setIsHeaderCollapsed(true);
+                            }
                             // Permitir solo un "-" al inicio y dígitos
                             const sanitized = text.replace(/[^0-9-]/g, "");
                             const cleaned = sanitized.startsWith("-")
@@ -3342,7 +4150,7 @@ export default function VentaScreen({ navigation, route }) {
                               !validateMonto(montoReventadoNum)
                             ) {
                               showSnackbar("Debe ingresar un monto válido.", 3);
-                              window.setTimeout(() => {
+                              setTimeout(() => {
                                 reventarRef.current?.focus();
                               }, 100);
                               return;
@@ -3353,7 +4161,7 @@ export default function VentaScreen({ navigation, route }) {
                                 "El monto reventado no puede ser mayor al monto original.",
                                 3,
                               );
-                              window.setTimeout(() => {
+                              setTimeout(() => {
                                 reventarRef.current?.focus();
                               }, 100);
                               return;
@@ -3366,6 +4174,9 @@ export default function VentaScreen({ navigation, route }) {
                             handleSubmitReventar();
                           }}
                           onFocus={() => {
+                            if (!isWeb) {
+                              setIsHeaderCollapsed(true);
+                            }
                             const montoNum = parseInt(monto, 10);
                             if (
                               !monto ||
@@ -3377,15 +4188,6 @@ export default function VentaScreen({ navigation, route }) {
                               showSnackbar("Debe ingresar un monto válido.", 3);
                               return;
                             }
-
-                            // if (!numero || numero.length < 2) {
-                            //   numeroRef.current?.focus();
-                            //   showSnackbar(
-                            //     "Debe ingresar un número de 2 dígitos.",
-                            //     3,
-                            //   );
-                            //   return;
-                            // }
                           }}
                         />
                         <View
@@ -3396,20 +4198,166 @@ export default function VentaScreen({ navigation, route }) {
                         />
                       </View>
                     )}
-                  </>
+
+                    {/* Chips de Categorías Rápidas (Solo en Web / Pantallas Grandes) */}
+                    {isWeb && (
+                      <View style={styles.quickChipsRow}>
+                        <TouchableOpacity
+                          style={styles.quickChip}
+                          onPress={() => {
+                            openDialogCategorias();
+                          }}
+                        >
+                          <Text style={styles.quickChipIcon}></Text>
+                          <Text style={styles.quickChipText}>
+                            Categorías Precargadas
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
                 )}
                 {/* </ScrollView> */}
               </View>
-              <Divider style={{ backgroundColor: "rgba(0,0,0,0.12)" }} />
 
-              {/* Lista */}
-              <View style={[styles.listContainer, !isWeb && { marginTop: 0 }]}>
-                <FlatList
-                  data={items}
-                  renderItem={renderItem}
-                  keyExtractor={(item) => item.key}
-                  style={{ marginTop: 0 }}
-                />
+              {/* Lista / Tabla de Jugadas con Header Fijo */}
+              <View style={styles.listContainer}>
+                {/* Meta Barra */}
+                <View style={styles.tableMetaBar}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Text style={styles.tableMetaTitle}>
+                      JUGADAS DEL TICKET
+                    </Text>
+                    <View style={styles.tableCountBadge}>
+                      <Text style={styles.tableCountText}>
+                        {items.length}{" "}
+                        {items.length === 1 ? "jugada" : "jugadas"}
+                      </Text>
+                    </View>
+                  </View>
+                  {items.length > 0 && tiempoSeleccionado == null && (
+                    <TouchableOpacity
+                      onPress={() => setConfirmVaciarVisible(true)}
+                    >
+                      <Text style={styles.vaciarText}>Vaciar</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {/* Tabla con Sticky / Fixed Header */}
+                <View style={styles.tableCard}>
+                  {/* Header Fijo */}
+                  <View
+                    style={[
+                      styles.tableHeaderRow,
+                      {
+                        backgroundColor: theme?.secondary || "#F8FAFC",
+                        borderBottomColor: theme?.isDarkSecondary
+                          ? "rgba(255, 255, 255, 0.12)"
+                          : "#E2E8F0",
+                      },
+                    ]}
+                  >
+                    <View style={styles.colNumero}>
+                      <Text
+                        style={[
+                          styles.tableHeaderText,
+                          {
+                            color: theme?.isDarkSecondary
+                              ? "#ffffff"
+                              : "#334155",
+                          },
+                        ]}
+                      >
+                        Nº
+                      </Text>
+                    </View>
+                    <View style={styles.colNormal}>
+                      <Text
+                        style={[
+                          styles.tableHeaderText,
+                          {
+                            color: theme?.isDarkSecondary
+                              ? "#ffffff"
+                              : "#334155",
+                          },
+                        ]}
+                      >
+                        NORMAL
+                      </Text>
+                    </View>
+                    {useReventado && (
+                      <View style={styles.colReventado}>
+                        <Text
+                          style={[
+                            styles.tableHeaderText,
+                            {
+                              color: theme?.isDarkSecondary
+                                ? "#ffffff"
+                                : "#334155",
+                            },
+                          ]}
+                        >
+                          REVENTADO
+                        </Text>
+                      </View>
+                    )}
+                    <View style={styles.colSubtotal}>
+                      <Text
+                        style={[
+                          styles.tableHeaderText,
+                          {
+                            color: theme?.isDarkSecondary
+                              ? "#ffffff"
+                              : "#334155",
+                          },
+                        ]}
+                      >
+                        SUBTOTAL
+                      </Text>
+                    </View>
+                    <View style={styles.colActions}>
+                      <Text style={styles.tableHeaderText}></Text>
+                    </View>
+                  </View>
+
+                  {/* Filas con Scroll */}
+                  <FlatList
+                    data={items}
+                    renderItem={renderItem}
+                    keyExtractor={(item) => item.key}
+                    style={{ flex: 1 }}
+                    nestedScrollEnabled={true}
+                    showsVerticalScrollIndicator={true}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={
+                      items.length === 0
+                        ? { flexGrow: 1 }
+                        : { flexGrow: 1, paddingBottom: 8 }
+                    }
+                    ListEmptyComponent={
+                      <View style={styles.emptyTableContainer}>
+                        <MaterialIcons
+                          name="receipt-long"
+                          size={38}
+                          color="#CBD5E1"
+                        />
+                        <Text style={styles.emptyTableTitle}>
+                          Sin jugadas agregadas
+                        </Text>
+                        <Text style={styles.emptyTableSubtitle}>
+                          Digita el monto y número para agregar a este ticket
+                        </Text>
+                      </View>
+                    }
+                  />
+                </View>
               </View>
             </View>
             {/* Total */}
@@ -3442,7 +4390,11 @@ export default function VentaScreen({ navigation, route }) {
                         }
                         style={styles.iconButtonRestringidos}
                       >
-                        <MaterialIcons name="warning" size={24} color="green" />
+                        <MaterialIcons
+                          name="warning"
+                          size={24}
+                          color={theme?.primary || "#4CAF50"}
+                        />
                       </Pressable>
 
                       <Pressable
@@ -3458,13 +4410,19 @@ export default function VentaScreen({ navigation, route }) {
                         <MaterialIcons
                           name="price-change"
                           size={24}
-                          color="black"
+                          color={theme?.primary || "#4CAF50"}
                         />
                       </Pressable>
 
                       {/* TOOLTIP WARNING */}
                       {hovered && (
-                        <View style={styles.tooltip} pointerEvents="none">
+                        <View
+                          style={[
+                            styles.tooltip,
+                            { backgroundColor: theme.primary },
+                          ]}
+                          pointerEvents="none"
+                        >
                           <Text style={styles.tooltipText}>
                             Ver números restringidos
                           </Text>
@@ -3473,7 +4431,13 @@ export default function VentaScreen({ navigation, route }) {
 
                       {/* TOOLTIP TOTAL */}
                       {totalHovered && (
-                        <View style={styles.tooltip} pointerEvents="none">
+                        <View
+                          style={[
+                            styles.tooltip,
+                            { backgroundColor: theme.primary },
+                          ]}
+                          pointerEvents="none"
+                        >
                           <Text style={styles.tooltipText}>
                             Ver desglose total
                           </Text>
@@ -3493,8 +4457,12 @@ export default function VentaScreen({ navigation, route }) {
 
                 {/* DERECHA → TOTAL */}
                 <View style={styles.totalTextGroup}>
-                  <Text style={styles.totalValue}>
-                    TOTAL: ₡{total?.toFixed(0)}
+                  <Text style={styles.totalLabel}>TOTAL:</Text>
+                  <Text style={[styles.totalValue, { color: theme.primary }]}>
+                    ₡
+                    {total?.toLocaleString
+                      ? total.toLocaleString()
+                      : total?.toFixed(0)}
                   </Text>
                 </View>
               </View>
@@ -3504,68 +4472,60 @@ export default function VentaScreen({ navigation, route }) {
       </View>
       <Portal>
         {/* Diálogo print */}
-        <Dialog
+        <PrintTicketModal
           visible={dialogPrintVisible}
-          onDismiss={() => {}} // Evita cerrar al tocar fuera
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-              maxHeight: "95%",
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "100%",
-              elevation: 4,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
+          onClose={() => {
+            setDialogPrintVisible(false);
+            setWebviewHeight(100);
+            setIframeHeight(100);
+            setShouldFocusMonto(true);
+            limpiarDespuesDeImprimir();
+          }}
+          onShare={() => {
+            setLoaded(true);
+            setGenerateImage(true);
+          }}
+          onPrint={() => {
+            handlePrintBt();
+          }}
+          title="TICKET DE VENTA"
         >
-          {/* Diálogo Print */}
-          <Dialog.Content>
-            {dialogPrintVisible && html && (
-              <>
-                <View
+          {dialogPrintVisible && html && (
+            <>
+              <View
+                style={{
+                  maxHeight: height * 0.6, // Límite del 80% altura real
+                  width: "100%",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <ScrollView
                   style={{
-                    maxHeight: height * 0.6, // Límite del 80% altura real
                     width: "100%",
+                    backgroundColor: "white",
+                    // borderWidth: 1,
+                    // borderColor: "#ccc",
+                  }}
+                  contentContainerStyle={{
                     alignItems: "center",
-                    justifyContent: "center",
+                    paddingVertical: 8,
                   }}
                 >
-                  <ScrollView
+                  <View
+                    ref={ticketRef}
+                    collapsable={false}
                     style={{
-                      width: "100%",
-                      backgroundColor: "white",
-                      // borderWidth: 1,
-                      // borderColor: "#ccc",
-                    }}
-                    contentContainerStyle={{
-                      alignItems: "center",
-                      paddingVertical: 8,
+                      width: 225,
+                      borderWidth: 1,
+                      borderColor: "#ccc",
+                      overflow: "hidden", // 👈 evitar scroll innecesario
                     }}
                   >
-                    <View
-                      ref={ticketRef}
-                      collapsable={false}
-                      style={{
-                        width: 225,
-                        borderWidth: 1,
-                        borderColor: "#ccc",
-                        overflow: "hidden", // 👈 evitar scroll innecesario
-                      }}
-                    >
-                      {Platform.OS === "web" ? (
-                        <iframe
-                          ref={iframeRef}
-                          srcDoc={`
+                    {Platform.OS === "web" ? (
+                      <iframe
+                        ref={iframeRef}
+                        srcDoc={`
                       <!DOCTYPE html>
                       <html>
                         <head>
@@ -3612,29 +4572,26 @@ export default function VentaScreen({ navigation, route }) {
                          </body>
                       </html>
                     `}
-                          style={{
-                            width: "100%",
-                            //width: 240,
-                            height: iframeHeight,
-                            border: "none",
-                            display: "block",
+                        style={{
+                          width: "100%",
+                          //width: 240,
+                          height: iframeHeight,
+                          border: "none",
+                          display: "block",
+                        }}
+                        sandbox="allow-scripts allow-same-origin allow-modals"
+                      />
+                    ) : (
+                      <>
+                        <WebView
+                          originWhitelist={["*"]}
+                          source={{ html }}
+                          scalesPageToFit={false}
+                          onMessage={(event) => {
+                            const height = parseInt(event.nativeEvent.data, 10);
+                            setWebviewHeight(height);
                           }}
-                          sandbox="allow-scripts allow-same-origin allow-modals"
-                        />
-                      ) : (
-                        <>
-                          <WebView
-                            originWhitelist={["*"]}
-                            source={{ html }}
-                            scalesPageToFit={false}
-                            onMessage={(event) => {
-                              const height = parseInt(
-                                event.nativeEvent.data,
-                                10,
-                              );
-                              setWebviewHeight(height);
-                            }}
-                            injectedJavaScript={`
+                          injectedJavaScript={`
                      const meta = document.createElement('meta');
                      meta.setAttribute('name', 'viewport');
                      meta.setAttribute('content', 'width=245, initial-scale=1, maximum-scale=1, user-scalable=no');
@@ -3649,21 +4606,21 @@ export default function VentaScreen({ navigation, route }) {
                      }, 200);
                      true;
                    `}
-                            style={{
-                              width: "100%",
-                              height: webviewHeight || 100,
-                              backgroundColor: "white",
-                              //marginLeft: 8,
-                            }}
-                          />
+                          style={{
+                            width: "100%",
+                            height: webviewHeight || 100,
+                            backgroundColor: "white",
+                            //marginLeft: 8,
+                          }}
+                        />
 
-                          {/* WebView oculto para generar imagen */}
-                          {generateImage && (
-                            <WebView
-                              originWhitelist={["*"]}
-                              renderToHardwareTextureAndroid={true}
-                              source={{
-                                html: `
+                        {/* WebView oculto para generar imagen */}
+                        {generateImage && (
+                          <WebView
+                            originWhitelist={["*"]}
+                            renderToHardwareTextureAndroid={true}
+                            source={{
+                              html: `
                             <!DOCTYPE html>
                             <html>
                               <head>
@@ -3706,1125 +4663,350 @@ export default function VentaScreen({ navigation, route }) {
                               </body>
                             </html>
                           `,
-                              }}
-                              javaScriptEnabled
-                              onMessage={async (event) => {
-                                //setImageToShare(event.nativeEvent.data);
+                            }}
+                            javaScriptEnabled
+                            onMessage={async (event) => {
+                              //setImageToShare(event.nativeEvent.data);
 
-                                const base64Image = event.nativeEvent.data;
-                                const path =
-                                  FileSystem.documentDirectory +
-                                  `ticket_${Date.now()}.png`;
+                              const base64Image = event.nativeEvent.data;
+                              const path =
+                                FileSystem.documentDirectory +
+                                `ticket_${Date.now()}.png`;
 
-                                await FileSystem.writeAsStringAsync(
-                                  path,
-                                  base64Image.replace(
-                                    "data:image/png;base64,",
-                                    "",
-                                  ),
-                                  { encoding: FileSystem.EncodingType.Base64 },
-                                );
+                              await FileSystem.writeAsStringAsync(
+                                path,
+                                base64Image.replace(
+                                  "data:image/png;base64,",
+                                  "",
+                                ),
+                                { encoding: FileSystem.EncodingType.Base64 },
+                              );
 
-                                const canShare =
-                                  await Sharing.isAvailableAsync();
-                                if (canShare) {
-                                  await Sharing.shareAsync(path, {
-                                    mimeType: "image/png",
-                                    dialogTitle: "Compartir ticket",
-                                  });
-                                  //setRefreshHeader(true);
-                                }
+                              const canShare = await Sharing.isAvailableAsync();
+                              if (canShare) {
+                                await Sharing.shareAsync(path, {
+                                  mimeType: "image/png",
+                                  dialogTitle: "Compartir ticket",
+                                });
+                                //setRefreshHeader(true);
+                              }
 
-                                setGenerateImage(false);
-                                setDialogPrintVisible(false);
-                                limpiarDespuesDeImprimir();
-                              }}
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                opacity: 1,
-                                top: -9999,
-                                left: -9999,
-                                backgroundColor: "transparent",
-                                position: "absolute",
-                                pointerEvents: "none",
-                              }}
-                            />
-                          )}
-                        </>
-                      )}
-                    </View>
-                  </ScrollView>
-                </View>
-              </>
-            )}
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                setDialogPrintVisible(false);
-                setWebviewHeight(100);
-                setIframeHeight(100);
-                //montoRef.current?.focus();
-                setShouldFocusMonto(true);
-                limpiarDespuesDeImprimir();
-                //setRefreshHeader(true);
-              }}
-            >
-              CERRAR
-            </Button>
-            <Button
-              textColor="green"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                setLoaded(true);
-                setGenerateImage(true);
-                // setWebviewHeight(100);
-                // setIframeHeight(100);
-                // montoRef.current?.focus();
-                // limpiarDespuesDeImprimir();
-                // setDialogPrintVisible(false);
-              }}
-            >
-              COMPARTIR
-            </Button>
-            <Button
-              textColor="green"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                // if (Platform.OS === "web" && iframeRef.current) {
-                //   const iframeWindow = iframeRef.current.contentWindow;
-                //   iframeWindow.focus();
-                //   iframeWindow.print();
-                // }
-                // if (Platform.OS === "android") {
-                //   handlePrintBt();
-                // }
-                handlePrintBt();
-                //montoRef.current?.focus();
-                //setWebviewHeight(100);
-                //setIframeHeight(100);
-              }}
-            >
-              IMPRIMIR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
+                              setGenerateImage(false);
+                              setDialogPrintVisible(false);
+                              limpiarDespuesDeImprimir();
+                            }}
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              opacity: 1,
+                              top: -9999,
+                              left: -9999,
+                              backgroundColor: "transparent",
+                              position: "absolute",
+                              pointerEvents: "none",
+                            }}
+                          />
+                        )}
+                      </>
+                    )}
+                  </View>
+                </ScrollView>
+              </View>
+            </>
+          )}
+        </PrintTicketModal>
 
         {/* Diálogo Tiempos Vendidos */}
-        <Dialog
+        <TiemposVendidosModal
           visible={dialogTicketsVisible}
-          onDismiss={closeDialogTickets}
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 4,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons
-                name="format-list-numbered"
-                size={35}
-                color="#000"
-              />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                  minWidth: 300,
-                }}
-              >
-                TIEMPOS VENDIDOS
-              </Text>
-            </View>
-            <View style={{ maxHeight: height * 0.6 }}>
-              <ScrollView contentContainerStyle={{ paddingHorizontal: 10 }}>
-                {tiemposAnteriores.map((item, index) => {
-                  const esSeleccionado = tiempoSeleccionado?.id === item.id;
+          onClose={closeDialogTickets}
+          tiemposAnteriores={tiemposAnteriores}
+          tiempoSeleccionado={tiempoSeleccionado}
+          onSelect={(item) => cargarTiempoSeleccionado(item)}
+        />
 
-                  return (
-                    // <Pressable
-                    //   key={item.id || index}
-                    //   onPress={() => {
-                    //     cargarTiempoSeleccionado(item);
-                    //     closeDialogTickets(); // cerrar el diálogo
-                    //   }}
-                    //   style={{
-                    //     paddingVertical: 10,
-                    //     borderBottomWidth: 1,
-                    //     borderBottomColor: "#eee",
-                    //     flexDirection: "row",
-                    //     alignItems: "center",
-                    //     justifyContent: "space-between",
-                    //   }}
-                    // >
-                    //   <View style={{ flex: 1 }}>
-                    //     <View
-                    //       style={{
-                    //         flexDirection: "row",
-                    //         justifyContent: "space-between",
-                    //         alignItems: "center",
-                    //       }}
-                    //     >
-                    //       <Text style={{ fontWeight: "bold" }}>
-                    //         Código: # {item.id || ""}
-                    //       </Text>
-                    //       {item.status === 202 && (
-                    //         <Text style={{ fontWeight: "bold" }}>ANULADO</Text>
-                    //       )}
-                    //     </View>
-
-                    //     <Text style={{ fontWeight: "bold" }}>
-                    //       Cliente: {item.clientName || "Sin nombre"}
-                    //     </Text>
-                    //     <Text style={{ color: "#555" }}>
-                    //       {/* Fecha: {new Date(item.updatedAt).toLocaleString()} */}
-                    //       Fecha:{" "}
-                    //       {formatDateLocal(
-                    //         item.updatedAt,
-                    //         "dd/MM/yyy hh:mm:ss a",
-                    //       )}
-                    //     </Text>
-                    //   </View>
-                    //   {esSeleccionado && (
-                    //     <MaterialIcons
-                    //       name="check-circle"
-                    //       size={24}
-                    //       color="green"
-                    //     />
-                    //   )}
-                    // </Pressable>
-                    <Pressable
-                      key={item.id || index}
-                      onPress={() => {
-                        cargarTiempoSeleccionado(item);
-                        closeDialogTickets();
-                      }}
-                      style={{
-                        paddingVertical: 10,
-                        borderBottomWidth: 1,
-                        borderBottomColor: "#eee",
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        position: "relative", // Necesario para que el sello se posicione sobre este contenedor
-                        overflow: "hidden",
-                      }}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <Text style={{ fontWeight: "bold", minWidth: 500 }}>
-                            Código: # {item.id || ""}
-                          </Text>
-                        </View>
-
-                        <Text style={{ fontWeight: "bold" }}>
-                          Cliente: {item.clientName || "Sin nombre"}
-                        </Text>
-                        <Text style={{ color: "#555" }}>
-                          Fecha:{" "}
-                          {formatDateLocal(
-                            item.updatedAt,
-                            "dd/MM/yyy hh:mm:ss a",
-                          )}
-                        </Text>
-                      </View>
-
-                      {esSeleccionado && (
-                        <MaterialIcons
-                          name="check-circle"
-                          size={24}
-                          color="green"
-                        />
-                      )}
-
-                      {/* Sello ANULADO diagonal */}
-                      {item.status === 202 && (
-                        <View
-                          style={{
-                            position: "absolute",
-                            top: "28%",
-                            right: "-15%",
-                            transform: [{ rotate: "-30deg" }],
-                            backgroundColor: "rgba(255, 0, 0, 0.2)",
-                            paddingHorizontal: 80,
-                            paddingVertical: 5,
-                            zIndex: -10,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              color: "red",
-                              fontWeight: "bold",
-                              fontSize: 18,
-                              letterSpacing: 2,
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            ANULADO
-                          </Text>
-                        </View>
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={closeDialogTickets}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-
-        {/* Diálogo principal */}
-        <Dialog
+        {/* Modal de Categorías Predeterminadas (Móvil Top Sheet / Web Diálogo) */}
+        <CategoriasPredeterminadasModal
           visible={dialogVisible}
-          onDismiss={closeDialogCategorias}
-          style={[
-            {
-              backgroundColor: "white", // Fondo blanco
-              borderRadius: 10, // Bordes redondeados
-              marginHorizontal: 20, // Margen lateral
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 4, // sombra en Android
-              shadowColor: "#000", // sombra en iOS
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons name="qr-code" size={35} color="#000" />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                  minWidth: 400,
-                }}
-              >
-                CATEGORÍAS PREDETERMINADAS
-              </Text>
-            </View>
-            <Pressable
-              style={styles.inputSmall}
-              onPress={openCategoriaSelector}
-            >
-              <Text style={{ color: categoriaSeleccionada ? "#000" : "#aaa" }}>
-                {categoriaSeleccionada || "Selecciona categoría"}
-              </Text>
-            </Pressable>
-            {categoriaSeleccionada !== "Extraer de Texto" && (
-              <>
-                <TextInput
-                  placeholder="Monto"
-                  style={styles.input}
-                  defaultValue={categoriasMonto}
-                  onChangeText={setCategoriasMonto}
-                  keyboardType="number-pad"
-                />
-                {mSorteo.useReventado && (
-                  <View style={styles.reventarHeader}>
-                    <View style={[styles.line, { flex: 0.5 }]} />
-                    <Text style={styles.reventarTitle}>Reventar</Text>
-                    <View style={[styles.line, { flex: 2 }]} />
-                    <Switch
-                      value={reventar}
-                      onValueChange={() => {
-                        handleReventarChange();
-                        setCategoriasMontoReventado("");
-                      }}
-                    />
-                  </View>
-                )}
-                {reventar && (
-                  <TextInput
-                    placeholder="Monto Reventado"
-                    style={styles.input}
-                    defaultValue={categoriasMontoReventado}
-                    onChangeText={setCategoriasMontoReventado}
-                    keyboardType="number-pad"
-                  />
-                )}
-              </>
-            )}
-            {categoriaSeleccionada === "Terminan en..." && (
-              <TextInput
-                placeholder="Números que terminan en"
-                defaultValue={categoriasTerminaEn}
-                //onChangeText={setCategoriasTerminaEn}
-                onChangeText={(text) => {
-                  setCategoriasTerminaEn(text);
-                }}
-                keyboardType="number-pad"
-                maxLength={1} // ← esto limita a 1 carácter
-                style={[styles.input, { marginTop: 15, textAlign: "center" }]}
-              />
-            )}
-            {categoriaSeleccionada === "Inician con..." && (
-              <TextInput
-                placeholder="Números que inician con"
-                defaultValue={categoriasInicianCon}
-                //onChangeText={setCategoriasInicianCon}
-                onChangeText={(text) => {
-                  setCategoriasInicianCon(text);
-                }}
-                keyboardType="number-pad"
-                maxLength={1} // ← esto limita a 1 carácter
-                style={[styles.input, { marginTop: 15, textAlign: "center" }]}
-              />
-            )}
-            {categoriaSeleccionada === "Desde / Hasta" && (
-              <>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <TextInput
-                    placeholder="Desde"
-                    defaultValue={categoriasDesde}
-                    //onChangeText={setCategoriasDesde}
-                    onChangeText={(text) => {
-                      setCategoriasDesde(text);
-                    }}
-                    keyboardType="number-pad"
-                    maxLength={2}
-                    style={[
-                      styles.input,
-                      { marginTop: 15, textAlign: "center", width: 140 },
-                    ]}
-                  />
-                  <TextInput
-                    placeholder="Hasta"
-                    defaultValue={categoriasHasta}
-                    //onChangeText={setCategoriasHasta}
-                    onChangeText={(text) => {
-                      setCategoriasHasta(text);
-                    }}
-                    keyboardType="number-pad"
-                    maxLength={2}
-                    style={[
-                      styles.input,
-                      { marginTop: 15, textAlign: "center", width: 140 },
-                    ]}
-                  />
-                </View>
-              </>
-            )}
-            {categoriaSeleccionada === "Extraer de Texto" && (
-              <TextInput
-                placeholder="Pega aqui el mensage"
-                defaultValue={categoriasExtraerTexto}
-                onChangeText={setCategoriasExtraerTexto}
-                multiline={true} // <-- habilita multilinea
-                numberOfLines={4}
-                style={[
-                  styles.input,
-                  {
-                    marginTop: 15,
-                    textAlign: "center",
-                    height: 100, // altura inicial en píxeles
-                    maxHeight: 150, // altura máxima que puede crecer
-                    textAlignVertical: "top", // para que el texto inicie en la parte superior (Android)
-                  },
-                ]}
-              />
-            )}
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={closeDialogCategorias}
-            >
-              CANCELAR
-            </Button>
-            <Button
-              textColor="#4CAF50"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={OKDialogCategorias}
-            >
-              OK
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-
-        {/* Diálogo para elegir categoría */}
-        <Dialog
-          visible={categoriaDialogVisible}
-          onDismiss={closeCategoriaSelector}
-          style={[
-            {
-              backgroundColor: "white", // Fondo blanco
-              borderRadius: 10, // Bordes redondeados
-              marginHorizontal: 20, // Margen lateral
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 4, // sombra en Android
-              shadowColor: "#000", // sombra en iOS
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons name="category" size={35} color="#000" />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                }}
-              >
-                CATEGORÍAS
-              </Text>
-            </View>
-            <Button
-              onPress={() => seleccionarCategoria("Parejitas")}
-              textColor="#000"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                width: "100%",
-                borderRadius: 3,
-              }}
-              contentStyle={{ justifyContent: "flex-start" }} // Texto a la izquierda
-            >
-              Parejitas
-            </Button>
-            <Button
-              onPress={() => seleccionarCategoria("Terminan en...")}
-              textColor="#000"
-              style={{ marginBottom: 10, width: "100%", borderRadius: 3 }}
-              contentStyle={{ justifyContent: "flex-start" }} // Texto a la izquierda
-            >
-              Terminan en...
-            </Button>
-            <Button
-              onPress={() => seleccionarCategoria("Inician con...")}
-              textColor="#000"
-              style={{ marginBottom: 10, width: "100%", borderRadius: 3 }}
-              contentStyle={{ justifyContent: "flex-start" }} // Texto a la izquierda
-            >
-              Inician con...
-            </Button>
-            <Button
-              onPress={() => seleccionarCategoria("Desde / Hasta")}
-              textColor="#000"
-              style={{ marginBottom: 10, width: "100%", borderRadius: 3 }}
-              contentStyle={{ justifyContent: "flex-start" }} // Texto a la izquierda
-            >
-              Desde / Hasta
-            </Button>
-            <Button
-              onPress={() => seleccionarCategoria("Extraer de Texto")}
-              textColor="#000"
-              style={{ marginBottom: 10, width: "100%", borderRadius: 3 }}
-              contentStyle={{ justifyContent: "flex-start" }} // Texto a la izquierda
-            >
-              Extraer de Texto
-            </Button>
-          </Dialog.Content>
-        </Dialog>
-        {/* Diálogo para precargar tiempo */}
-        <Dialog
+          onClose={closeDialogCategorias}
+          categoriaDialogVisible={categoriaDialogVisible}
+          onOpenCategoriaSelector={() => {
+            if (galloTourStepRef.current === 3) {
+              handleGalloStep3To4();
+            } else {
+              openCategoriaSelector();
+            }
+          }}
+          onCloseCategoriaSelector={closeCategoriaSelector}
+          categoriaSeleccionada={categoriaSeleccionada}
+          onSelectCategoria={seleccionarCategoria}
+          categoriasMonto={categoriasMonto}
+          setCategoriasMonto={setCategoriasMonto}
+          categoriasMontoReventado={categoriasMontoReventado}
+          setCategoriasMontoReventado={setCategoriasMontoReventado}
+          reventar={reventar}
+          handleReventarChange={handleReventarChange}
+          useReventado={mSorteo.useReventado}
+          sorteoId={mSorteo.id}
+          categoriasTerminaEn={categoriasTerminaEn}
+          setCategoriasTerminaEn={setCategoriasTerminaEn}
+          categoriasInicianCon={categoriasInicianCon}
+          setCategoriasInicianCon={setCategoriasInicianCon}
+          categoriasDesde={categoriasDesde}
+          setCategoriasDesde={setCategoriasDesde}
+          categoriasHasta={categoriasHasta}
+          setCategoriasHasta={setCategoriasHasta}
+          categoriasExtraerTexto={categoriasExtraerTexto}
+          setCategoriasExtraerTexto={setCategoriasExtraerTexto}
+          onConfirm={OKDialogCategorias}
+          categoriaDropdownRef={categoriaDropdownRef}
+          galloTapadoOptionRef={galloTapadoOptionRef}
+        />
+        {/* Diálogo / Modal para precargar tiempo */}
+        <PreCargarModal
           visible={dialogPrecargarVisible}
-          onDismiss={closeDialogPreCarga}
-          style={[
-            {
-              backgroundColor: "white", // Fondo blanco
-              borderRadius: 10, // Bordes redondeados
-              marginHorizontal: 20, // Margen lateral
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              zIndex: 1,
-              elevation: 4, // sombra en Android
-              shadowColor: "#000", // sombra en iOS
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between", // 🔥 clave para separar lados
-                marginBottom: 10,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                }}
-              >
-                <MaterialIcons name="qr-code" size={35} color="#000" />
-                <Text
-                  style={{
-                    marginLeft: 8,
-                    fontWeight: "bold",
-                    color: "#000",
-                    fontSize: 18,
-                    minWidth: 150,
-                  }}
-                >
-                  PRE CARGAR
-                </Text>
-              </View>
-              {!isWeb && (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "center", // <-- importante
-                    marginBottom: 10,
-                  }}
-                >
+          onClose={closeDialogPreCarga}
+          codigo={codigo}
+          setCodigo={setCodigo}
+          sorteoNombre={sorteoNombre}
+          onOpenSorteoSelector={() => {
+            setposisionSorteoModalAlaIzquierda(false);
+            setModalVisible(true);
+          }}
+          onConfirm={(cod) => {
+            if (cod && cod.trim() !== "") {
+              handlePreCargaTiempo(cod);
+            } else {
+              showSnackbar("Debe llenar el campo código.", 3);
+            }
+          }}
+          onOpenScanner={handleOpenScanner}
+        />
+
+        {Platform.OS !== "web" && (
+          <Modal
+            visible={modalCameraVisible}
+            animationType="slide"
+            onRequestClose={() => setModalCameraVisible(false)}
+          >
+            <View style={{ flex: 1 }}>
+              {permission === null ? (
+                <Text>Solicitando permiso para acceder a la cámara...</Text>
+              ) : !permission.granted ? (
+                <Text>No se tiene acceso a la cámara.</Text>
+              ) : (
+                <>
+                  {/* 🎯 Marco de enfoque */}
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: "30%",
+                      left: "15%",
+                      width: "70%",
+                      height: "30%",
+                      borderWidth: 2,
+                      borderColor: "#00FF00",
+                      borderRadius: 8,
+                      zIndex: 10,
+                    }}
+                  />
+                  <CameraView
+                    ref={cameraRef}
+                    style={{ flex: 1 }}
+                    onBarcodeScanned={
+                      scanned ? undefined : handleBarCodeScanned
+                    }
+                    barCodeScannerSettings={{
+                      barCodeTypes: [
+                        "code128",
+                        "ean13",
+                        "ean8",
+                        "qr",
+                        "upc_a",
+                        "upc_e",
+                      ],
+                    }}
+                  />
                   <TouchableOpacity
-                    style={styles.iconButton}
-                    onPress={() => {
-                      handleOpenScanner();
+                    onPress={() => setModalCameraVisible(false)}
+                    style={{
+                      position: "absolute",
+                      top: 40,
+                      right: 20,
+                      backgroundColor: "rgba(0,0,0,0.6)",
+                      padding: 10,
+                      borderRadius: 8,
+                      zIndex: 10,
                     }}
                   >
-                    <MaterialIcons
-                      name={"camera-alt"}
-                      size={24}
-                      color="black"
-                    />
+                    <Text style={{ color: "red", fontSize: 16 }}>Cancelar</Text>
                   </TouchableOpacity>
-                  <Modal visible={modalCameraVisible} animationType="slide">
-                    <View style={{ flex: 1 }}>
-                      {permission === null ? (
-                        <Text>
-                          Solicitando permiso para acceder a la cámara...
-                        </Text>
-                      ) : !permission.granted ? (
-                        <Text>No se tiene acceso a la cámara.</Text>
-                      ) : (
-                        <>
-                          {/* 🎯 Marco de enfoque */}
-                          <View
-                            style={{
-                              position: "absolute",
-                              top: "30%",
-                              left: "15%",
-                              width: "70%",
-                              height: "30%",
-                              borderWidth: 2,
-                              borderColor: "#00FF00",
-                              borderRadius: 8,
-                              zIndex: 10,
-                            }}
-                          />
-                          <CameraView
-                            ref={cameraRef}
-                            style={{ flex: 1 }}
-                            onBarcodeScanned={
-                              scanned ? undefined : handleBarCodeScanned
-                            }
-                            barCodeScannerSettings={{
-                              barCodeTypes: [
-                                "code128",
-                                "ean13",
-                                "ean8",
-                                "qr",
-                                "upc_a",
-                                "upc_e",
-                              ],
-                            }}
-                          />
-                          <TouchableOpacity
-                            onPress={() => setModalCameraVisible(false)}
-                            style={{
-                              position: "absolute",
-                              top: 40,
-                              right: 20,
-                              backgroundColor: "rgba(0,0,0,0.6)",
-                              padding: 10,
-                              borderRadius: 8,
-                              zIndex: 10,
-                            }}
-                          >
-                            <Text style={{ color: "red", fontSize: 16 }}>
-                              Cancelar
-                            </Text>
-                          </TouchableOpacity>
-                        </>
-                      )}
-                    </View>
-                  </Modal>
-                </View>
+                </>
               )}
             </View>
-            <View style={styles.row}>
-              <TextInput
-                placeholder="CODIGO"
-                value={codigo}
-                onChangeText={(text) => {
-                  setCodigo(text);
-                }}
-                keyboardType="numeric-pad"
-                style={[
-                  styles.input,
-                  {
-                    flex: 1,
-                    marginTop: 15,
-                    textAlign: "center",
-                    fontSize: 18,
-                    letterSpacing: 1,
-                    fontWeight: "bold",
-                    fontFamily: "monospace",
-                  },
-                ]}
-              />
-            </View>
-
-            <Pressable
-              style={styles.inputSmall}
-              onPress={() => {
-                setposisionSorteoModalAlaIzquierda(false);
-                setModalVisible(true);
-              }}
-            >
-              <Text
-                style={{
-                  color: sorteoNombre ? "#000" : "#aaa",
-                  textAlign: "center",
-                }}
-              >
-                {sorteoNombre || "Sorteo"}
-              </Text>
-            </Pressable>
-            {/* <SorteoSelectorModal
-              visible={modalVisible}
-              onClose={() => setModalVisible(false)}
-              onSelect={(sorteo) => {
-                console.log("Sorteo Seleccionado: ", sorteo);
-                setSorteoId(sorteo.id);
-                setSorteoNombre(sorteo.name);
-                Object.assign(mSorteo, sorteo); // ✅ Copia las propiedades sin reemplazar el objeto
-              }}
-              leftPosition={false}
-            /> */}
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              accessibilityLabel="cerrar-boton"
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={closeDialogPreCarga}
-            >
-              CANCELAR
-            </Button>
-            <Button
-              textColor="#4CAF50"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                if (codigo.trim() !== "") {
-                  handlePreCargaTiempo(codigo);
-                } else {
-                  showSnackbar("Debe llenar el campo código.", 3);
-                }
-              }}
-            >
-              OK
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
+          </Modal>
+        )}
 
         {/* Diálogo Restringido */}
-        <Dialog
+        <RestringidoAvisoModal
           visible={
             dialogRestringidoVisible &&
             !ejecutadoPorRestringidoDialogRef.current
           }
-          onDismiss={closeDialogRestringido}
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 6,
-              zIndex: 9999,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          {/* Diálogo Restringido */}
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons name="warning" size={35} color="red" />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                }}
-              >
-                RESTRINGIDO
-              </Text>
-            </View>
-            <View style={{ maxHeight: height * 0.6 }}>
-              <Text>
-                El número {abiertoPorReventado && <Text>reventado </Text>}
-                <Text style={{ fontWeight: "bold" }}>
-                  ({dialogNumeroRestringido}){" "}
-                </Text>
-                es restringido y con la venta actual sobrepasaría el límite.
-                {"\n"}
-                El monto disponible es de:{" "}
-                <Text style={{ fontWeight: "bold" }}>
-                  {dialogMontoRestringidoDisponible}
-                </Text>
-              </Text>
-            </View>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              accessibilityLabel="cerrar-boton"
-              textColor="red"
-              style={{
-                backgroundColor: "white",
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => {
-                closeDialogRestringido();
-                resolverDialogRef.current?.();
-              }}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
+          onClose={() => {
+            closeDialogRestringido();
+            resolverDialogRef.current?.();
+          }}
+          numero={dialogNumeroRestringido}
+          montoDisponible={dialogMontoRestringidoDisponible}
+          abiertoPorReventado={abiertoPorReventado}
+        />
 
         {/* Dialog de confirmación solo en web */}
+        {/* Dialog de confirmación solo en web */}
         {/* {Platform.OS === "web" && confirmVisible && ( */}
-        <Dialog
+        {/* Modal de confirmación eliminación de número (Bottom Sheet) */}
+        <ConfirmModal
           visible={confirmVisible}
-          onDismiss={() => setConfirmVisible(false)}
-          style={[
-            {
-              backgroundColor: "white",
-              borderRadius: 10,
-              marginHorizontal: 20,
-            },
-            isWeb && {
-              position: "absolute",
-              right: 0,
-              top: 10,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 6,
-              zIndex: 9999,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons name="delete" size={35} color="red" />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                }}
-              >
-                CONFIRMAR ELIMINACIÓN
-              </Text>
-            </View>
-            <Text style={{ fontSize: 16 }}>
-              ¿Eliminar el número{" "}
-              <Text style={{ fontWeight: "bold" }}>
-                {itemAEliminar?.numero}
-              </Text>
-              {""}
-              {/* por ₡
-              <Text style={{ fontWeight: "bold" }}>{itemAEliminar?.monto}</Text> */}
-              ?
-            </Text>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="gray"
-              style={{
-                backgroundColor: "white",
-                marginRight: 8,
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={() => setConfirmVisible(false)}
-            >
-              CANCELAR
-            </Button>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white",
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              disabled={!itemAEliminar} // 🔒 no se puede eliminar si es null
-              onPress={() => eliminarItem(itemAEliminar)}
-            >
-              ELIMINAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-        {/* )} */}
+          onClose={() => setConfirmVisible(false)}
+          title="CONFIRMAR ELIMINACIÓN"
+          message={`¿Eliminar el número ${itemAEliminar?.numero}?`}
+          confirmText="ELIMINAR"
+          onConfirm={() => eliminarItem(itemAEliminar)}
+          position="bottom"
+          icon="delete"
+        />
 
-        <Dialog
+        {/* Modal de confirmación Vaciar venta (Top Sheet) */}
+        <ConfirmModal
+          visible={confirmVaciarVisible}
+          onClose={() => setConfirmVaciarVisible(false)}
+          title="CONFIRMAR ELIMINACIÓN"
+          message="¿Eliminar todos los números?"
+          confirmText="VACIAR"
+          onConfirm={() => {
+            setItems([]);
+            itemsQueueRef.current = [];
+            galloTapadoKeysRef.current.clear();
+            setConfirmVaciarVisible(false);
+          }}
+          position="top"
+          icon="delete-outline"
+        />
+
+        {/* Modal de Desglose de Venta (Bottom Sheet / Web Dialog) */}
+        <DesgloseVentaModal
           visible={dialogDesgloseVentaVisible}
-          onDismiss={closeDialogDesgloseVenta}
-          style={[
-            {
-              backgroundColor: "white", // Fondo blanco
-              borderRadius: 10, // Bordes redondeados
-              marginHorizontal: 20, // Margen lateral
-            },
-            isWeb && {
-              position: "absolute",
-              // right: 0,
-              // top: 10,
-              bottom: 55,
-              left: 0,
-              width: 400,
-              maxHeight: "90%",
-              elevation: 4, // sombra en Android
-              shadowColor: "#000", // sombra en iOS
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
-              shadowRadius: 4,
-            },
-          ]}
-        >
-          <Dialog.Content>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <MaterialIcons name="info" size={35} color="#000" />
-              <Text
-                style={{
-                  marginLeft: 8,
-                  fontWeight: "bold",
-                  color: "#000",
-                  fontSize: 18,
-                }}
-              >
-                DESGLOCE DE VENTA
-              </Text>
-            </View>
-            <>
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "center",
-                  alignItems: "center", // opcional: centra verticalmente también
-                  pointerEvents: "none",
-                }}
-              ></View>
-              <View style={{ alignItems: "center", marginTop: 10 }}>
-                {useReventado && (
-                  <>
-                    <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                      <Text style={styles.labelLeft}>NORMAL:</Text>
-                      <Text style={styles.labelRight}>
-                        ₡{ventaTotalNormalFloat}
-                      </Text>
-                    </View>
+          onClose={closeDialogDesgloseVenta}
+          useReventado={useReventado}
+          ventaTotalNormalFloat={ventaTotalNormalFloat}
+          ventaTotalReventadosFloat={ventaTotalReventadosFloat}
+          ventaTotalTotalFloat={ventaTotalTotalFloat}
+        />
 
-                    <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                      <Text style={styles.labelLeft}>REVENTADOS:</Text>
-                      <Text style={styles.labelRight}>
-                        ₡{ventaTotalReventadosFloat}
-                      </Text>
-                    </View>
-                  </>
-                )}
+        <SorteoSelectorModal
+          visible={modalVisible}
+          onClose={() => setModalVisible(false)}
+          onSelect={(sorteo) => {
+            Object.assign(mSorteo, sorteo); // ✅ Copia las propiedades sin reemplazar el objeto
 
-                <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                  <Text style={styles.labelLeft}>TOTAL:</Text>
-                  <Text style={styles.labelRight}>₡{ventaTotalTotalFloat}</Text>
-                </View>
-              </View>
-            </>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button
-              textColor="red"
-              style={{
-                backgroundColor: "white", // Fondo blanco
-                marginBottom: 10,
-                borderRadius: 3,
-              }}
-              onPress={closeDialogDesgloseVenta}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
+            setSorteoId(mSorteo.id);
+            setSorteoNombre(mSorteo.name);
+            setUseReventado(mSorteo.useReventado);
+            setReventar(false);
+            setMontoReventado("");
+            setTiempo((prev) => ({
+              ...prev,
+              drawCategoryId: sorteo.id,
+            }));
+            if (isWeb) {
+              setTimeout(() => {
+                montoRef?.current?.focus();
+              }, 500);
+            }
+
+            if (isStepPending("gallo_tapado_tour")) {
+              setTimeout(() => {
+                updateGalloTourStep(1);
+              }, 450);
+            }
+          }}
+          leftPosition={posisionSorteoModalAlaIzquierda}
+          selectedDate={fecha}
+        />
       </Portal>
 
-      <SorteoSelectorModal
-        visible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        onSelect={(sorteo) => {
-          Object.assign(mSorteo, sorteo); // ✅ Copia las propiedades sin reemplazar el objeto
+      {/* Showcase Multi-Step: Paso 1 - Menú de opciones (Tres puntos) */}
+      <ShowcaseSpotlight
+        visible={galloTourStep === 1}
+        targetRef={menuHeaderRef}
+        usePortal={true}
+        step={1}
+        totalSteps={4}
+        theme={theme}
+        badgeText="GALLO TAPADO"
+        title="Menú de Opciones"
+        description="Toca el menú de opciones en la esquina superior para acceder a 'Categorías Predeterminadas'."
+        primaryButtonText="Siguiente"
+        onPrimaryAction={handleGalloStep1To2}
+        onTargetPress={handleGalloStep1To2}
+        onDismiss={handleDismissGalloTour}
+      />
 
-          setSorteoId(mSorteo.id);
-          setSorteoNombre(mSorteo.name);
-          setUseReventado(mSorteo.useReventado);
-          setReventar(false);
-          setMontoReventado("");
-          setTiempo((prev) => ({
-            ...prev,
-            drawCategoryId: sorteo.id,
-          }));
-          window.setTimeout(() => {
-            montoRef?.current?.focus();
-          }, 500); // 100 ms suele ser suficiente
+      {/* Showcase Multi-Step: Paso 2 - Categorías Predeterminadas en el Menú */}
+      <ShowcaseSpotlight
+        visible={galloTourStep === 2 && menuVisibleHeader}
+        targetRef={menuCategoriasItemRef}
+        usePortal={true}
+        step={2}
+        totalSteps={4}
+        theme={theme}
+        badgeText="GALLO TAPADO"
+        title="Categorías Predeterminadas"
+        description="Selecciona 'Categorías Predeterminadas' para abrir la ventana de configuración de jugadas especiales."
+        primaryButtonText="Siguiente"
+        onPrimaryAction={handleGalloStep2To3}
+        onTargetPress={handleGalloStep2To3}
+        onDismiss={() => {
+          closeMenuHeader();
+          handleDismissGalloTour();
         }}
-        leftPosition={posisionSorteoModalAlaIzquierda}
+      />
+
+      {/* Showcase Multi-Step: Paso 3 - Dropdown Selecciona categoría */}
+      <ShowcaseSpotlight
+        visible={galloTourStep === 3 && dialogVisible}
+        targetRef={categoriaDropdownRef}
+        usePortal={true}
+        step={3}
+        totalSteps={4}
+        theme={theme}
+        badgeText="GALLO TAPADO"
+        title="Selecciona Categoría"
+        description="Toca el selector 'Selecciona categoría' para desplegar la lista de opciones disponibles."
+        primaryButtonText="Siguiente"
+        onPrimaryAction={handleGalloStep3To4}
+        onTargetPress={handleGalloStep3To4}
+        onDismiss={handleDismissGalloTour}
+      />
+
+      {/* Showcase Multi-Step: Paso 4 - Novedad: Gallo Tapado */}
+      <ShowcaseSpotlight
+        visible={galloTourStep === 4 && categoriaDialogVisible}
+        targetRef={galloTapadoOptionRef}
+        usePortal={true}
+        step={4}
+        totalSteps={4}
+        theme={theme}
+        badgeText="NOVEDAD: GALLO TAPADO"
+        title="¡Nueva opción: Gallo Tapado!"
+        description="Esta nueva opción selecciona automáticamente un número sorpresa."
+        primaryButtonText="¡Entendido!"
+        secondaryButtonText="Seleccionar"
+        onPrimaryAction={() => handleFinishGalloTour(false)}
+        onSecondaryAction={() => handleFinishGalloTour(true)}
+        onTargetPress={() => handleFinishGalloTour(true)}
+        onDismiss={handleDismissGalloTour}
       />
     </Provider>
   );
@@ -4833,10 +5015,10 @@ export default function VentaScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
-    paddingRight: 16,
-    paddingLeft: 16,
-    paddingBottom: 16,
+    backgroundColor: "#F8FAFC",
+    paddingRight: 14,
+    paddingLeft: 14,
+    paddingBottom: 12,
     justifyContent: "flex-start",
   },
   labelLeft: {
@@ -4890,28 +5072,173 @@ const styles = StyleSheet.create({
   },
   formAndListContainer: {
     flexDirection: "column",
-    marginTop: 20,
+    marginTop: 10,
     flex: 1,
+    minHeight: 0,
   },
   webLayout: {
     flexDirection: "row",
+    gap: 16,
+    marginTop: 12,
   },
   formContainer: {
-    marginBottom: 20,
+    marginBottom: 8,
   },
   webFormContainer: {
-    marginRight: 20,
-    minWidth: 410,
+    width: 380,
+    minWidth: 360,
+    marginBottom: 0,
   },
-  listContainer: {
+  formCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  formCardSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  summaryContentRow: {
     flex: 1,
-    maxHeight: 900, // puedes ajustar esto según el diseño deseado
+    flexDirection: "row",
+    alignItems: "center",
+    marginRight: 8,
+    overflow: "hidden",
+  },
+  summarySorteoText: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#0F172A",
+    flexShrink: 0,
+    maxWidth: "38%",
+  },
+  summaryDot: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#94A3B8",
+    marginHorizontal: 6,
+  },
+  summaryDateText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#334155",
+    flexShrink: 0,
+  },
+  summaryClientWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    minWidth: 0,
+  },
+  summaryClientText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0F172A",
+    flexShrink: 1,
+  },
+  summaryClientPlaceholder: {
+    color: "#94A3B8",
+    fontWeight: "500",
+  },
+  summaryEditBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  entryCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  selectorDropdown: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+  },
+  selectorLabel: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#64748B",
+    textTransform: "uppercase",
+    marginBottom: 2,
+  },
+  selectorValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  datePickerWrapper: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    minHeight: 40,
+    height: 40,
+    justifyContent: "center",
+  },
+  clientInput: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+    fontSize: 13,
+    color: "#0F172A",
+    ...(Platform.OS === "web" && { outlineStyle: "none" }),
   },
   formRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 8,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   row: {
     flexDirection: "row",
@@ -4958,17 +5285,44 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   input: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
+    minHeight: 40,
+    fontSize: 13,
+    color: "#0F172A",
+    marginBottom: 10,
+    ...(Platform.OS === "web" && { outlineStyle: "none" }),
+  },
+  dialogSelectorField: {
+    flex: 1,
+    backgroundColor: "#ffffff",
     borderBottomWidth: 1,
     borderColor: "#ccc",
     padding: 8,
-    marginBottom: 10,
+    minHeight: 40,
   },
   inputSmall: {
     flex: 1,
-    borderBottomWidth: 1,
-    borderColor: "#ccc",
-    padding: 8,
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    height: 40,
     minHeight: 40, // importante para móviles
+    fontSize: 13,
+    color: "#0F172A",
+    ...(Platform.OS === "web" && { outlineStyle: "none" }),
+  },
+  inputSmallLocked: {
+    backgroundColor: "#F1F5F9",
+    color: "#64748B",
   },
   inputSmallSorteo: {
     flex: 1,
@@ -4992,46 +5346,351 @@ const styles = StyleSheet.create({
   switchRowContainer: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginVertical: Platform.OS === "web" ? 10 : 0, // solo en web,
-    paddingHorizontal: 15,
+    alignItems: "center",
+    paddingBottom: 8,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    gap: 12,
   },
-
   switchRow: {
+    flex: 1,
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center", // ✅ fuerza alineación vertical
-    //flex: 1, // 🔥
-    minWidth: 170, // 🔥 clave Motorola
-    marginBottom: 10,
-    gap: 5,
+    alignItems: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+    paddingRight: 8,
   },
   switchRowRev: {
+    flex: 1,
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center", // ✅ fuerza alineación vertical
-    //flex: 1, // 🔥
-    minWidth: 150, // 🔥 clave Motorola
-    marginBottom: 10,
-    gap: 5,
-  },
-  textWrapper: {
-    flex: 1, // 🔥 clave
-    minWidth: 0, // 🔥 CLAVE EN MOTOROLA
-    marginRight: 12,
+    alignItems: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+    paddingLeft: 8,
   },
   switchLabel: {
-    flexShrink: 1, // permite reducir ancho
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#334155",
+    flex: 1,
   },
-
+  inputsRow: {
+    flexDirection: "row",
+    gap: 10,
+    alignItems: "center",
+  },
+  montoCol: {
+    flex: 1.2,
+  },
+  numeroCol: {
+    flex: 1,
+  },
+  inputFieldLabel: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#64748B",
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  montoInputBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingLeft: 4,
+    paddingRight: 8,
+    height: 44,
+  },
+  lockButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  lockButtonActive: {
+    backgroundColor: "#E2E8F0",
+  },
+  montoTextInput: {
+    flex: 1,
+    textAlign: "right",
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  numeroInputBox: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    height: 44,
+    justifyContent: "center",
+  },
+  numeroTextInput: {
+    textAlign: "center",
+    fontSize: 17,
+    fontWeight: "900",
+    color: "#0F172A",
+    letterSpacing: 2,
+    paddingVertical: 6,
+  },
+  reventadoRow: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  reventadoRowLabel: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#1B8755",
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  reventadoInputBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F0FDF4",
+    borderWidth: 1.5,
+    borderColor: "#86EFAC",
+    borderRadius: 8,
+    paddingLeft: 4,
+    paddingRight: 8,
+    height: 42,
+  },
+  reventadoTextInput: {
+    flex: 1,
+    textAlign: "right",
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#166534",
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  quickChipsRow: {
+    width: "100%",
+    marginTop: 12,
+  },
+  quickChip: {
+    width: "100%",
+    height: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  quickChipIcon: {
+    fontSize: 16,
+  },
+  quickChipText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  listContainer: {
+    flex: 1,
+    minHeight: 0,
+  },
+  tableMetaBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  tableMetaTitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.5,
+  },
+  tableCountBadge: {
+    backgroundColor: "#E2E8F0",
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  tableCountText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  vaciarText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#EF4444",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  tableCard: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  tableHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F8FAFC",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+  },
+  tableHeaderText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#64748B",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+  tableRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    minHeight: 46,
+    backgroundColor: "#ffffff",
+  },
+  tableRowAlt: {
+    backgroundColor: "#FAFAFA",
+  },
+  colNumero: {
+    width: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  colNormal: {
+    flex: 1,
+    alignItems: "flex-end",
+    paddingRight: 6,
+  },
+  colReventado: {
+    flex: 1.1,
+    alignItems: "flex-end",
+    paddingRight: 6,
+  },
+  colSubtotal: {
+    flex: 1.1,
+    alignItems: "flex-end",
+    paddingRight: 4,
+  },
+  colActions: {
+    width: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  numeroBadge: {
+    width: 32,
+    height: 30,
+    borderRadius: 7,
+    backgroundColor: "#0F172A",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 1,
+    elevation: 1,
+  },
+  numeroBadgeGallo: {
+    backgroundColor: "#D97706",
+  },
+  numeroBadgeText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  cellNormalText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  pillReventado: {
+    backgroundColor: "#E6F4EA",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+  },
+  pillReventadoText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#1B8755",
+  },
+  cellEmptyText: {
+    fontSize: 13,
+    color: "#94A3B8",
+    fontWeight: "500",
+  },
+  cellSubtotalText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  deleteButton: {
+    padding: 4,
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+    borderRadius: 4,
+  },
+  emptyTableContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+  },
+  emptyTableTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#64748B",
+    marginTop: 8,
+  },
+  emptyTableSubtitle: {
+    fontSize: 12,
+    color: "#94A3B8",
+    marginTop: 2,
+    textAlign: "center",
+  },
+  textWrapper: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 12,
+  },
   iconButton: {
     width: 40,
     height: 40,
     justifyContent: "center",
     alignItems: "center",
     marginTop: 0,
-    backgroundColor: "#e6e1e1",
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
     borderRadius: 8,
-    cursor: "pointer",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
   },
   iconButtonRestringidos: {
     width: 27,
@@ -5039,9 +5698,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginTop: 0,
-    //backgroundColor: "#e6e1e1",
     borderRadius: 8,
-    cursor: "pointer",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
   },
   montoContainer: {
     flexDirection: "column",
@@ -5057,19 +5715,31 @@ const styles = StyleSheet.create({
   itemTitle: { fontWeight: "bold" },
   itemSubtitle: { color: "#666" },
   totalBar: {
-    marginTop: 10,
+    marginTop: 8,
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingTop: 10,
+    alignItems: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: "#ffffff",
     borderTopWidth: 1,
-    borderColor: "#ccc",
+    borderColor: "#E2E8F0",
+    borderRadius: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 2,
   },
   totalTextGroup: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    flexShrink: 1,
-    gap: 8, // si usas React Native >= 0.71, si no, usa marginRight
+    alignItems: "center",
+    gap: 6,
+  },
+  totalLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#334155",
   },
   totalText: {
     fontWeight: "bold",
@@ -5078,22 +5748,24 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     fontSize: 20,
-    marginLeft: 4,
-    fontWeight: "bold",
-    minWidth: 250,
-    textAlign: "right",
+    fontWeight: "900",
+    letterSpacing: 0.5,
   },
   dialogWebContainer: {
-    position: "fixed", // fijo en pantalla
+    position: Platform.OS === "web" ? "fixed" : "absolute",
     top: 0,
     right: 0,
-    height: "100vh", // toda la altura visible
-    width: 400, // ancho fijo para el diálogo
+    height: Platform.OS === "web" ? "100vh" : "100%",
+    width: 400,
     backgroundColor: "white",
     padding: 20,
-    boxShadow: "0 0 10px rgba(0,0,0,0.3)",
-    zIndex: 1000, // asegurarse que quede encima de todo
-    overflowY: "auto",
+    zIndex: 1000,
+    ...(Platform.OS === "web"
+      ? {
+          boxShadow: "0 0 10px rgba(0,0,0,0.3)",
+          overflowY: "auto",
+        }
+      : {}),
   },
   tooltip: {
     position: "absolute",
@@ -5140,6 +5812,6 @@ const styles = StyleSheet.create({
     paddingLeft: 6,
     paddingRight: 4,
     paddingVertical: 2,
-    cursor: "pointer",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
   },
 });
