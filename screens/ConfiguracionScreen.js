@@ -39,7 +39,6 @@ import {
 import Constants from "expo-constants";
 import { WebView } from "react-native-webview";
 import useCheckAppVersion from "../utils/versionChecker";
-import mSorteo from "../models/mSorteoSingleton.js";
 import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
 
 let crashlytics;
@@ -145,7 +144,6 @@ export default function ConfiguracionScreen({ navigation }) {
 
   const handleLogout = () => {
     setCuentaModalVisible(false);
-    mSorteo.id = 0;
     mFechaSeleccionada.resetFecha();
     logout();
   };

@@ -12,7 +12,6 @@ import { useTheme } from "../context/ThemeContext";
 import LoginScreen from "../screens/LoginScreen";
 import ResetPasswordScreen from "../screens/ResetPasswordScreen";
 import DrawerNavigator from "../screens/DrawerNavigator";
-import SorteoDetalleScreen from "../screens/SorteoDetalleScreen";
 import SorteoDetalleV2Screen from "../screens/SorteoDetalleV2Screen";
 
 export const navigationRef = createNavigationContainerRef();
@@ -42,7 +41,6 @@ const linking = {
 };
 
 export default function MainNavigator() {
-  const context = useContext(AuthContext);
   const { theme } = useTheme();
 
   const { userData, loading } = useContext(AuthContext);
@@ -80,11 +78,6 @@ export default function MainNavigator() {
               name="Home"
               component={DrawerNavigator}
               options={{ headerShown: false }}
-            />
-            <Stack.Screen
-              name="SorteoDetalle"
-              component={SorteoDetalleScreen}
-              options={{ title: "Detalle del Sorteo" }}
             />
             <Stack.Screen
               name="SorteoDetalleV2"

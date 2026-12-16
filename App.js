@@ -8,7 +8,6 @@ import "./utils/disableBackHandler";
 import { AuthProvider } from "./context/AuthContext";
 import { ThemeProvider, useTheme } from "./context/ThemeContext";
 import { TourProvider } from "./context/TourContext";
-import { TiempoProvider } from "./models/mTiempoContext";
 import { SnackbarProvider } from "./context/SnackbarContext"; // Ajusta el path
 import { KeypadProvider } from "./context/KeypadContext";
 import { V2CatalogProvider } from "./context/V2CatalogContext";
@@ -54,19 +53,17 @@ export default function App() {
         <ThemeProvider>
           <ThemedStatusBar />
           <TourProvider>
-            <TiempoProvider>
-              <PaperProvider>
-                <SnackbarProvider>
-                  <KeypadProvider>
-                    <V2CatalogProvider>
-                      <TicketV2Provider>
-                        <MainNavigator />
-                      </TicketV2Provider>
-                    </V2CatalogProvider>
-                  </KeypadProvider>
-                </SnackbarProvider>
-              </PaperProvider>
-            </TiempoProvider>
+            <PaperProvider>
+              <SnackbarProvider>
+                <KeypadProvider>
+                  <V2CatalogProvider>
+                    <TicketV2Provider>
+                      <MainNavigator />
+                    </TicketV2Provider>
+                  </V2CatalogProvider>
+                </KeypadProvider>
+              </SnackbarProvider>
+            </PaperProvider>
           </TourProvider>
         </ThemeProvider>
       </AuthProvider>

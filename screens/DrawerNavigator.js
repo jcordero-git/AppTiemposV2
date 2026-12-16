@@ -24,15 +24,9 @@ import { useTour } from "../context/TourContext";
 import { useKeypad } from "../context/KeypadContext";
 import ShowcaseSpotlight from "../components/showcase/ShowcaseSpotlight";
 import CuentaModal from "../components/CuentaModal";
-import mSorteo from "../models/mSorteoSingleton.js";
 import mSorteoV2 from "../models/v2/mSorteoV2Singleton";
 import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
 
-import VentaScreen from "./VentaScreen";
-import PremiosScreen from "./PremiosScreen";
-import VentaGeneralScreen from "./VentaGeneralScreen";
-import HistorialScreen from "./HistorialScreen";
-import SorteosScreen from "./SorteosScreen";
 import ConfiguracionScreen from "./ConfiguracionScreen";
 
 import VentaV2Screen from "./VentaV2Screen";
@@ -234,7 +228,6 @@ export default function DrawerNavigator() {
 
   const handleLogout = () => {
     setCuentaModalVisible(false);
-    mSorteo.id = 0;
     mSorteoV2.reset();
     mFechaSeleccionada.resetFecha();
     logout();
@@ -277,42 +270,6 @@ export default function DrawerNavigator() {
           swipeEnabled: true,
         }}
       >
-        <Drawer.Screen
-          name="Venta"
-          component={VentaScreen}
-          options={{
-            drawerItemStyle: { display: "none" },
-          }}
-        />
-        <Drawer.Screen
-          name="Premios"
-          component={PremiosScreen}
-          options={{
-            drawerItemStyle: { display: "none" },
-          }}
-        />
-        <Drawer.Screen
-          name="VentaGeneral"
-          component={VentaGeneralScreen}
-          options={{
-            drawerItemStyle: { display: "none" },
-          }}
-        />
-        <Drawer.Screen
-          name="Historial"
-          component={HistorialScreen}
-          options={{
-            drawerItemStyle: { display: "none" },
-          }}
-        />
-        <Drawer.Screen
-          name="SORTEOS"
-          component={SorteosScreen}
-          options={{
-            drawerItemStyle: { display: "none" },
-          }}
-        />
-
         <Drawer.Screen
           name="VentaV2"
           component={VentaV2Screen}

@@ -2,7 +2,6 @@
 import React, { createContext, useState, useContext, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import mSorteoV2 from "../models/v2/mSorteoV2Singleton";
-import mSorteo from "../models/mSorteoSingleton";
 import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
 
 //const AuthContext = createContext();
@@ -50,7 +49,6 @@ export const AuthProvider = ({ children }) => {
     setUserData(null);
     setTicketProfile(null);
     try {
-      mSorteo.id = 0;
       mSorteoV2.reset();
       mFechaSeleccionada.resetFecha();
     } catch (_e) {}

@@ -7,11 +7,9 @@ import {
   useWindowDimensions,
   StyleSheet,
   ActivityIndicator,
-  Modal,
   TouchableOpacity,
-  Pressable,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 
