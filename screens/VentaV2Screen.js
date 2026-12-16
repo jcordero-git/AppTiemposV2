@@ -149,6 +149,20 @@ function toDateString(date) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function isVoidedTicket(ticket) {
+  if (!ticket) return false;
+  if (ticket.isAnulado === true || Boolean(ticket.voidedAt)) return true;
+  const qs = ticket?.queueStatus;
+  const st = Number(ticket?.status);
+  const stStr =
+    typeof ticket?.status === "string" ? ticket.status.toUpperCase() : "";
+  if (stStr === "VOIDED" || stStr === "ANULADO") return true;
+  return (
+    (qs === "FNS" && st === 202) ||
+    (st === 202 && qs !== "RJT" && qs !== "CRT" && qs !== "PRS")
+  );
+}
+
 function formatDateDisplay(date) {
   if (!date) return "";
   const dt = date instanceof Date ? date : new Date(date);
@@ -796,6 +810,10 @@ export default function VentaV2Screen({ navigation }) {
     isStepPending,
   ]);
   const [activePrintTicket, setActivePrintTicket] = useState(null);
+  const isActivePrintTicketAnulado = useMemo(
+    () => isVoidedTicket(activePrintTicket),
+    [activePrintTicket],
+  );
   // Mismos argumentos usados para generar la vista previa HTML; la impresión ESC/POS los reutiliza
   // para que el papel impreso coincida con el preview.
   const printRenderArgsRef = useRef({
@@ -811,6 +829,23 @@ export default function VentaV2Screen({ navigation }) {
   const [iframeHeight, setIframeHeight] = useState(140);
   const [loadedShare, setLoadedShare] = useState(false);
   const [generateImage, setGenerateImage] = useState(false);
+  const isSharingRef = useRef(false);
+  const shareCaptureSource = useMemo(() => {
+    if (
+      Platform.OS === "web" ||
+      !generateImage ||
+      !html ||
+      !printRenderArgsRef.current?.model
+    ) {
+      return null;
+    }
+    return {
+      html: renderEscPosPreviewHTML(printRenderArgsRef.current.model, {
+        printerSize: paperSize,
+        captureForShare: true,
+      }),
+    };
+  }, [generateImage, html, paperSize]);
   const ticketRef = useRef(null);
   const iframeRef = useRef(null);
 
@@ -2429,7 +2464,12 @@ export default function VentaV2Screen({ navigation }) {
           });
           const fetched = res?.data?.ticket || res?.data;
           if (fetched) {
-            fullTicket = { ...ticketObj, ...fetched };
+            fullTicket = {
+              ...ticketObj,
+              ...fetched,
+              status: fetched.status ?? ticketObj.status,
+              queueStatus: fetched.queueStatus ?? ticketObj.queueStatus,
+            };
           }
         } catch (_err) {
           // Si falla /tickets/:id, continuar con ticketObj
@@ -2506,6 +2546,8 @@ export default function VentaV2Screen({ navigation }) {
         });
         setHtml(generated);
         setLoadedShare(false);
+        setGenerateImage(false);
+        isSharingRef.current = false;
         setDialogPrintVisible(true);
         Keyboard.dismiss();
         return true;
@@ -3365,6 +3407,7 @@ export default function VentaV2Screen({ navigation }) {
 
   // Impresión Bluetooth ESC/POS (Móvil) o iframe.print() (Web)
   const handlePrintBLE = useCallback(async () => {
+    if (isActivePrintTicketAnulado) return;
     try {
       if (Platform.OS === "web") {
         const iframeWindow = iframeRef?.current?.contentWindow;
@@ -3428,6 +3471,7 @@ export default function VentaV2Screen({ navigation }) {
     }
   }, [
     activePrintTicket,
+    isActivePrintTicketAnulado,
     apiCall,
     ticketProfile,
     isReprintMode,
@@ -3439,31 +3483,36 @@ export default function VentaV2Screen({ navigation }) {
   // Efecto para compartir imagen en Web (html2canvas -> portapapeles -> WhatsApp)
   useEffect(() => {
     if (!html || !loadedShare) return;
+    if (isActivePrintTicketAnulado) {
+      setGenerateImage(false);
+      setLoadedShare(false);
+      return;
+    }
 
     const shareTicketImage = async () => {
       if (Platform.OS === "web") {
-        const html2canvas = getHtml2Canvas();
-        if (!html2canvas) {
-          showSnackbar("html2canvas no disponible en este navegador.", 3);
-          setLoadedShare(false);
-          return;
-        }
-
-        const container = window.document.createElement("div");
-        container.innerHTML = html;
-        container.style.width = `${previewPaperWidth}px`;
-        container.style.padding = "4px";
-        container.style.backgroundColor = "white";
-        container.style.position = "fixed";
-        container.style.left = "-9999px";
-        container.style.top = "0";
-        window.document.body.appendChild(container);
-
-        hydrateEscPosPreviewDOM(container, JsBarcode);
-        await new Promise((r) => window.setTimeout(r, 120));
-
-        const captureTarget = container.querySelector("#paper") || container;
+        let container = null;
         try {
+          const html2canvas = getHtml2Canvas();
+          if (!html2canvas) {
+            showSnackbar("html2canvas no disponible en este navegador.", 3);
+            return;
+          }
+
+          container = window.document.createElement("div");
+          container.innerHTML = html;
+          container.style.width = `${previewPaperWidth}px`;
+          container.style.padding = "4px";
+          container.style.backgroundColor = "white";
+          container.style.position = "fixed";
+          container.style.left = "-9999px";
+          container.style.top = "0";
+          window.document.body.appendChild(container);
+
+          hydrateEscPosPreviewDOM(container, JsBarcode);
+          await new Promise((r) => window.setTimeout(r, 120));
+
+          const captureTarget = container.querySelector("#paper") || container;
           const canvas = await html2canvas(captureTarget, {
             scale: 2,
             useCORS: true,
@@ -3481,13 +3530,18 @@ export default function VentaV2Screen({ navigation }) {
               "✅ Imagen copiada. Pegala en WhatsApp Web (Ctrl+V).",
               1,
             );
-            window.location.href = "whatsapp://";
             setDialogPrintVisible(false);
+            window.location.href = "whatsapp://";
+          } else {
+            showSnackbar("No fue posible generar la imagen del ticket.", 3);
           }
         } catch (_err) {
           showSnackbar("No fue posible copiar la imagen al portapapeles.", 3);
         } finally {
-          window.document.body.removeChild(container);
+          if (container && container.parentNode) {
+            container.parentNode.removeChild(container);
+          }
+          setGenerateImage(false);
           setLoadedShare(false);
         }
       } else {
@@ -3496,7 +3550,13 @@ export default function VentaV2Screen({ navigation }) {
     };
 
     shareTicketImage();
-  }, [html, loadedShare, previewPaperWidth, showSnackbar]);
+  }, [
+    html,
+    loadedShare,
+    isActivePrintTicketAnulado,
+    previewPaperWidth,
+    showSnackbar,
+  ]);
 
   // Escuchar altura dinámica del iframe en Web
   useEffect(() => {
@@ -3675,15 +3735,8 @@ export default function VentaV2Screen({ navigation }) {
     for (const t of soldTickets) {
       if (isValidSoldTicket(t)) {
         valid += 1;
-      } else {
-        const qs = t?.queueStatus;
-        const st = Number(t?.status);
-        if (
-          (qs === "FNS" && st === 202) ||
-          (st === 202 && qs !== "RJT" && qs !== "CRT" && qs !== "PRS")
-        ) {
-          voided += 1;
-        }
+      } else if (isVoidedTicket(t)) {
+        voided += 1;
       }
     }
     return { validSoldTicketsCount: valid, voidedTicketsCount: voided };
@@ -4935,16 +4988,37 @@ export default function VentaV2Screen({ navigation }) {
         <PrintTicketV2Modal
           visible={dialogPrintVisible}
           paperSize={paperSize}
+          title={
+            isActivePrintTicketAnulado ? "TICKET ANULADO" : "TICKET DE VENTA"
+          }
           onClose={() => {
             setDialogPrintVisible(false);
+            setGenerateImage(false);
+            setLoadedShare(false);
+            isSharingRef.current = false;
             setWebviewHeight(140);
             setIframeHeight(140);
           }}
-          onShare={() => {
-            setLoadedShare(true);
-            setGenerateImage(true);
-          }}
-          onPrint={handlePrintBLE}
+          onShare={
+            isActivePrintTicketAnulado
+              ? undefined
+              : () => {
+                  if (!html || generateImage || loadedShare) return;
+                  if (
+                    Platform.OS !== "web" &&
+                    !printRenderArgsRef.current?.model
+                  ) {
+                    showSnackbar("No hay datos del ticket para compartir.", 3);
+                    return;
+                  }
+                  isSharingRef.current = false;
+                  setLoadedShare(true);
+                  if (Platform.OS !== "web") {
+                    setGenerateImage(true);
+                  }
+                }
+          }
+          onPrint={isActivePrintTicketAnulado ? undefined : handlePrintBLE}
           loadingShare={generateImage || loadedShare}
         >
           {dialogPrintVisible && html && (
@@ -5022,8 +5096,9 @@ export default function VentaV2Screen({ navigation }) {
 
               {/* WebView oculto para generar imagen en dispositivos móviles */}
               {Platform.OS !== "web" &&
+                !isActivePrintTicketAnulado &&
                 generateImage &&
-                printRenderArgsRef.current?.model && (
+                shareCaptureSource && (
                   <View
                     style={{
                       position: "absolute",
@@ -5040,14 +5115,20 @@ export default function VentaV2Screen({ navigation }) {
                     <WebView
                       originWhitelist={["*"]}
                       renderToHardwareTextureAndroid={true}
-                      source={{
-                        html: renderEscPosPreviewHTML(
-                          printRenderArgsRef.current.model,
-                          { printerSize: paperSize, captureForShare: true },
-                        ),
-                      }}
+                      source={shareCaptureSource}
                       javaScriptEnabled
+                      onError={() => {
+                        if (isSharingRef.current) return;
+                        showSnackbar(
+                          "No se pudo generar la imagen del ticket.",
+                          3,
+                        );
+                        setGenerateImage(false);
+                        setLoadedShare(false);
+                      }}
                       onMessage={async (event) => {
+                        if (isSharingRef.current) return;
+                        isSharingRef.current = true;
                         try {
                           const rawData = event.nativeEvent.data;
                           if (!rawData || typeof rawData !== "string") {
@@ -5109,6 +5190,7 @@ export default function VentaV2Screen({ navigation }) {
                             3,
                           );
                         } finally {
+                          isSharingRef.current = false;
                           setGenerateImage(false);
                           setLoadedShare(false);
                           setDialogPrintVisible(false);

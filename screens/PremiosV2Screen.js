@@ -122,6 +122,7 @@ export default function PremiosV2Screen({ navigation }) {
   const [webviewHeight, setWebviewHeight] = useState(140);
   const [generateImage, setGenerateImage] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const isSharingRef = useRef(false);
   const [printPreviewSeq, setPrintPreviewSeq] = useState(0);
 
   const [html, setHtml] = useState(null);
@@ -138,6 +139,22 @@ export default function PremiosV2Screen({ navigation }) {
   const paperSize =
     getPaperColumns(ticketProfile?.printerSize) >= 48 ? "80" : "58";
   const previewPaperWidth = paperSize === "80" ? 345 : 230;
+  const shareCaptureSource = useMemo(() => {
+    if (
+      Platform.OS === "web" ||
+      !generateImage ||
+      !html ||
+      !printRenderArgsRef.current?.model
+    ) {
+      return null;
+    }
+    return {
+      html: renderEscPosPreviewHTML(printRenderArgsRef.current.model, {
+        printerSize: paperSize,
+        captureForShare: true,
+      }),
+    };
+  }, [generateImage, html, paperSize]);
   const { theme, paperTheme } = useTheme();
   const styles = useThemedStyles(baseStyles);
   const {
@@ -843,6 +860,7 @@ export default function PremiosV2Screen({ navigation }) {
     setHtml(htmlGenerado);
     setLoaded(false);
     setGenerateImage(false);
+    isSharingRef.current = false;
     setPrintPreviewSeq((s) => s + 1);
     setDialogPrintVisible(true);
   }, [
@@ -996,6 +1014,9 @@ export default function PremiosV2Screen({ navigation }) {
           container.style.padding = "0";
           container.style.boxSizing = "border-box";
           container.style.backgroundColor = "white";
+          container.style.position = "fixed";
+          container.style.left = "-9999px";
+          container.style.top = "0";
 
           window.document.body.appendChild(container);
           hydrateEscPosPreviewDOM(container, JsBarcode);
@@ -1021,8 +1042,8 @@ export default function PremiosV2Screen({ navigation }) {
                 "✅ Imagen copiada. Ahora podés pegarla en WhatsApp Web (Ctrl+V).",
                 1,
               );
-              window.location.href = "whatsapp://";
               setDialogPrintVisible(false);
+              window.location.href = "whatsapp://";
             } catch (error) {
               console.error("❌ Error copiando al portapapeles:", error);
               showSnackbar(
@@ -1030,6 +1051,8 @@ export default function PremiosV2Screen({ navigation }) {
                 3,
               );
             }
+          } else {
+            showSnackbar("No fue posible generar la imagen del ticket.", 3);
           }
         } catch (err) {
           console.error("Error al generar imagen para compartir:", err);
@@ -1155,6 +1178,7 @@ export default function PremiosV2Screen({ navigation }) {
       setHtml(htmlComprobante);
       setLoaded(false);
       setGenerateImage(false);
+      isSharingRef.current = false;
       setPrintPreviewSeq((s) => s + 1);
       setDialogPrintVisible(true);
     } catch (err) {
@@ -2381,12 +2405,23 @@ export default function PremiosV2Screen({ navigation }) {
           paperSize={paperSize}
           onClose={() => {
             setDialogPrintVisible(false);
+            setGenerateImage(false);
+            setLoaded(false);
+            isSharingRef.current = false;
             setWebviewHeight(140);
             setIframeHeight(140);
           }}
           onShare={() => {
+            if (!html || generateImage || loaded) return;
+            if (Platform.OS !== "web" && !printRenderArgsRef.current?.model) {
+              showSnackbar("No hay datos del comprobante para compartir.", 3);
+              return;
+            }
+            isSharingRef.current = false;
             setLoaded(true);
-            setGenerateImage(true);
+            if (Platform.OS !== "web") {
+              setGenerateImage(true);
+            }
           }}
           onPrint={handlePrintBt}
           loadingShare={generateImage || loaded}
@@ -2466,7 +2501,7 @@ export default function PremiosV2Screen({ navigation }) {
               {/* WebView oculto para generar imagen en dispositivos móviles / tablets */}
               {Platform.OS !== "web" &&
                 generateImage &&
-                printRenderArgsRef.current?.model && (
+                shareCaptureSource && (
                   <View
                     style={{
                       position: "absolute",
@@ -2483,14 +2518,20 @@ export default function PremiosV2Screen({ navigation }) {
                     <WebView
                       originWhitelist={["*"]}
                       renderToHardwareTextureAndroid={true}
-                      source={{
-                        html: renderEscPosPreviewHTML(
-                          printRenderArgsRef.current.model,
-                          { printerSize: paperSize, captureForShare: true },
-                        ),
-                      }}
+                      source={shareCaptureSource}
                       javaScriptEnabled
+                      onError={() => {
+                        if (isSharingRef.current) return;
+                        showSnackbar(
+                          "No se pudo generar la imagen del comprobante.",
+                          3,
+                        );
+                        setGenerateImage(false);
+                        setLoaded(false);
+                      }}
                       onMessage={async (event) => {
+                        if (isSharingRef.current) return;
+                        isSharingRef.current = true;
                         try {
                           const rawData = event.nativeEvent.data;
                           if (!rawData || typeof rawData !== "string") {
@@ -2552,6 +2593,7 @@ export default function PremiosV2Screen({ navigation }) {
                             3,
                           );
                         } finally {
+                          isSharingRef.current = false;
                           setGenerateImage(false);
                           setLoaded(false);
                           setDialogPrintVisible(false);

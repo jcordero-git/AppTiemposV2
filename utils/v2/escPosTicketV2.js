@@ -625,16 +625,26 @@ export function renderEscPosPreviewHTML(
   const captureLogic = captureForShare
     ? `
         var captureDone = false;
+        var captureRetries = 0;
         function runCapture() {
           if (captureDone) return;
           var paper = document.getElementById("paper");
           if (!paper) {
+            captureDone = true;
             if (window.ReactNativeWebView) {
               window.ReactNativeWebView.postMessage("ERROR: No se encontro el ticket");
             }
             return;
           }
           if (typeof html2canvas !== "function") {
+            captureRetries++;
+            if (captureRetries > 40) {
+              captureDone = true;
+              if (window.ReactNativeWebView) {
+                window.ReactNativeWebView.postMessage("ERROR: No se pudo cargar html2canvas");
+              }
+              return;
+            }
             setTimeout(runCapture, 200);
             return;
           }
