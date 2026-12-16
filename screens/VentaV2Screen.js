@@ -5702,7 +5702,6 @@ const baseStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 8,
   },
   selectorDropdown: {
     flex: 1,
@@ -5740,7 +5739,7 @@ const baseStyles = StyleSheet.create({
   },
   selectorValue: {
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
     color: "#0F172A",
   },
   selectorLabelSub: {
@@ -5754,14 +5753,16 @@ const baseStyles = StyleSheet.create({
   editionValueRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   countdownBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
     backgroundColor: "#FEF3C7",
-    paddingHorizontal: 6,
+    borderColor: "#FDE68A",
+    borderWidth: 1,
+    paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
   },
@@ -5794,7 +5795,7 @@ const baseStyles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    marginBottom: 4,
+    marginTop: 8,
   },
   jackpotText: {
     fontSize: 12,

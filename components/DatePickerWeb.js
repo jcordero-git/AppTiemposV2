@@ -658,7 +658,7 @@ export default function DatePickerWeb({
             <span
               style={{
                 fontSize: 13,
-                fontWeight: 800,
+                fontWeight: 700,
                 color: isDark ? c.text : "#0F172A",
                 whiteSpace: "nowrap",
                 overflow: "hidden",

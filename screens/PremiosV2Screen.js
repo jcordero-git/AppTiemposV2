@@ -1626,7 +1626,13 @@ export default function PremiosV2Screen({ navigation }) {
                   <>
                     <View style={styles.formRow}>
                       <Pressable
-                        style={[styles.selectorDropdown, { flex: 1 }]}
+                        style={[
+                          styles.selectorDropdown,
+                          { flex: 1 },
+                          theme.isDarkMode && {
+                            backgroundColor: theme.colors.inputBg,
+                          },
+                        ]}
                         onPress={() => setModalVisible(true)}
                       >
                         <View style={{ flex: 1, justifyContent: "center" }}>
@@ -1672,7 +1678,13 @@ export default function PremiosV2Screen({ navigation }) {
                         <>
                           <Pressable
                             onPress={() => setShowPicker(true)}
-                            style={[styles.selectorDropdown, { flex: 1 }]}
+                            style={[
+                              styles.selectorDropdown,
+                              { flex: 1 },
+                              theme.isDarkMode && {
+                                backgroundColor: theme.colors.inputBg,
+                              },
+                            ]}
                           >
                             <View style={{ flex: 1, justifyContent: "center" }}>
                               <Text style={styles.selectorLabelSub}>FECHA</Text>
@@ -1707,7 +1719,13 @@ export default function PremiosV2Screen({ navigation }) {
                     {selectedSorteo && fecha ? (
                       <View style={[styles.formRow, { marginTop: 8 }]}>
                         <Pressable
-                          style={[styles.selectorDropdown, { flex: 1 }]}
+                          style={[
+                            styles.selectorDropdown,
+                            { flex: 1 },
+                            theme.isDarkMode && {
+                              backgroundColor: theme.colors.inputBg,
+                            },
+                          ]}
                           onPress={() => {
                             setEdicionModalVisible(true);
                           }}
@@ -2703,9 +2721,10 @@ const baseStyles = StyleSheet.create({
   },
   selectorLabelSub: {
     fontSize: 9,
-    fontWeight: "800",
+    fontWeight: "700",
     color: "#64748B",
     letterSpacing: 0.5,
+    textTransform: "uppercase",
     marginBottom: 1,
   },
   editionValueRow: {
@@ -2721,12 +2740,12 @@ const baseStyles = StyleSheet.create({
     borderColor: "#FDE68A",
     borderWidth: 1,
     borderRadius: 4,
-    paddingHorizontal: 4,
+    paddingHorizontal: 5,
     paddingVertical: 1,
   },
   countdownBadgeText: {
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "700",
     color: "#B45309",
   },
   collapseButton: {
