@@ -9,6 +9,7 @@ import {
   Platform,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import {
   combinationsCount,
@@ -34,6 +35,8 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
   },
   ref,
 ) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { showSnackbar } = useSnackbar();
   const isInputDisabled = Boolean(disabled || isDrawClosed);
 
@@ -251,7 +254,11 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
           onPress={handleClosedCardPress}
           style={styles.closedDrawBanner}
         >
-          <MaterialIcons name="lock" size={14} color="#DC2626" />
+          <MaterialIcons
+            name="lock"
+            size={14}
+            color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+          />
           <Text style={styles.closedDrawBannerText}>
             Sorteo / edición cerrado. Seleccione una edición abierta para vender.
           </Text>
@@ -282,8 +289,8 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
             style={[
               styles.revanchaToggle,
               revanchaEnabled && {
-                backgroundColor: primaryColor,
-                borderColor: primaryColor,
+                backgroundColor: theme.isDarkMode ? "#2E2E38" : primaryColor,
+                borderColor: theme.isDarkMode ? "#525262" : primaryColor,
               },
             ]}
           >
@@ -292,7 +299,13 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
                 revanchaEnabled ? "check-circle" : "radio-button-unchecked"
               }
               size={15}
-              color={revanchaEnabled ? "#FFFFFF" : "#64748B"}
+              color={
+                revanchaEnabled
+                  ? "#FFFFFF"
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#64748B"
+              }
             />
             <Text
               style={[
@@ -339,7 +352,13 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
                   styles.lottoBall,
                   idx >= requiredCount
                     ? styles.lottoBallMulti
-                    : { backgroundColor: primaryColor },
+                    : theme.isDarkMode
+                      ? {
+                          backgroundColor: "#32323D",
+                          borderWidth: 1,
+                          borderColor: "#4A4A58",
+                        }
+                      : { backgroundColor: primaryColor },
                 ]}
               >
                 <Text style={styles.lottoBallText}>{b}</Text>
@@ -364,8 +383,9 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
         <View
           style={[
             styles.pairInputBox,
+            theme.isDarkMode && { backgroundColor: theme.colors.inputBg },
             activeField === "pair" && {
-              borderColor: primaryColor,
+              borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
               borderWidth: 2,
             },
           ]}
@@ -378,7 +398,11 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Gallo Tapado Lotto"
           >
-            <MaterialIcons name="casino" size={18} color="#64748B" />
+            <MaterialIcons
+              name="casino"
+              size={18}
+              color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+            />
           </TouchableOpacity>
           <TextInput
             ref={pairInputRef}
@@ -393,7 +417,9 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
             }}
             onChangeText={handlePairInputChange}
             placeholder="00-40"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={
+              theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+            }
             keyboardType="numeric"
             maxLength={2}
             style={styles.pairTextInput}
@@ -413,7 +439,13 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
                   hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                   accessibilityLabel="Limpiar número"
                 >
-                  <MaterialIcons name="cancel" size={17} color="#94A3B8" />
+                  <MaterialIcons
+                    name="cancel"
+                    size={17}
+                    color={
+                      theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"
+                    }
+                  />
                 </TouchableOpacity>
               )}
               <TouchableOpacity
@@ -431,8 +463,12 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
                   size={18}
                   color={
                     keypadVisible && activeField === "pair"
-                      ? primaryColor
-                      : "#64748B"
+                      ? theme.isDarkMode
+                        ? theme.accentText
+                        : primaryColor
+                      : theme.isDarkMode
+                        ? theme.colors.icon
+                        : "#64748B"
                   }
                 />
               </TouchableOpacity>
@@ -449,7 +485,11 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityLabel="Limpiar número"
             >
-              <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+              <MaterialIcons
+                name="cancel"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+              />
             </TouchableOpacity>
           ) : (
             <View style={styles.embeddedLockSpacer} pointerEvents="none" />
@@ -469,7 +509,11 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
           }}
           style={styles.gridButton}
         >
-          <MaterialIcons name="apps" size={15} color="#0F172A" />
+          <MaterialIcons
+            name="apps"
+            size={15}
+            color={theme.isDarkMode ? theme.colors.text : "#0F172A"}
+          />
           <Text style={styles.gridButtonText} numberOfLines={1}>
             Grilla 00-40
           </Text>
@@ -485,12 +529,36 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
               backgroundColor:
                 selectedBalls.length >= requiredCount && !isInputDisabled
                   ? primaryColor
-                  : "#CBD5E1",
+                  : theme.isDarkMode
+                    ? theme.colors.surfaceMuted
+                    : "#CBD5E1",
             },
+            selectedBalls.length >= requiredCount &&
+              !isInputDisabled &&
+              theme.isDarkMode && {
+                borderWidth: 1,
+                borderColor: theme.colors.borderStrong,
+              },
           ]}
         >
-          <MaterialIcons name="add" size={16} color="#FFFFFF" />
-          <Text style={styles.addLottoBtnText} numberOfLines={1}>
+          <MaterialIcons
+            name="add"
+            size={16}
+            color={
+              (selectedBalls.length < requiredCount || isInputDisabled) &&
+              theme.isDarkMode
+                ? theme.colors.textMuted
+                : "#FFFFFF"
+            }
+          />
+          <Text
+            style={[
+              styles.addLottoBtnText,
+              (selectedBalls.length < requiredCount || isInputDisabled) &&
+                theme.isDarkMode && { color: theme.colors.textMuted },
+            ]}
+            numberOfLines={1}
+          >
             Agregar
             {selectedBalls.length >= requiredCount ? ` (${numCombos}x)` : ""}
           </Text>
@@ -504,7 +572,7 @@ const LottoEntryCard = forwardRef(function LottoEntryCard(
 
 export default LottoEntryCard;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   entryCard: {
     backgroundColor: "#ffffff",
     borderRadius: 12,

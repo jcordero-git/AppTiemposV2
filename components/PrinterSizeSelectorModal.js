@@ -11,7 +11,7 @@ import {
   Platform,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 
 const printerSizes = ["58", "80"];
 
@@ -24,9 +24,14 @@ export default function PrinterSizeSelectorModal({
   onSelect,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { width } = useWindowDimensions();
   const isWeb = width > 710;
   const primaryColor = theme?.primary || "#2563EB";
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode
+    ? theme.accentTint
+    : `${primaryColor}18`;
 
   return (
     <Modal
@@ -52,14 +57,21 @@ export default function PrinterSizeSelectorModal({
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
-              <MaterialIcons name="print" size={20} color={primaryColor} />
+              <View style={[styles.iconCircle, { backgroundColor: iconBgColor }]}>
+                <MaterialIcons name="print" size={20} color={accentColor} />
+              </View>
               <Text style={styles.title}>TAMAÑO DE PAPEL</Text>
             </View>
             <TouchableOpacity
               onPress={onClose}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.closeButton}
+              activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={20} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -81,13 +93,21 @@ export default function PrinterSizeSelectorModal({
                     gap: 10,
                   }}
                 >
-                  <MaterialIcons name="receipt" size={18} color="#64748B" />
+                  <MaterialIcons
+                    name="receipt"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                   <Text style={styles.itemText}>{item} mm</Text>
                   <Text style={styles.itemHint}>
                     {PAPER_COLUMNS[item]} caracteres por línea
                   </Text>
                 </View>
-                <MaterialIcons name="chevron-right" size={20} color="#94A3B8" />
+                <MaterialIcons
+                  name="chevron-right"
+                  size={20}
+                  color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+                />
               </TouchableOpacity>
             )}
           />
@@ -97,10 +117,10 @@ export default function PrinterSizeSelectorModal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
   },
   overlayWeb: {
     justifyContent: "center",
@@ -156,6 +176,21 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: "#E2E8F0",
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  iconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
   },
   title: {
     fontSize: 15,

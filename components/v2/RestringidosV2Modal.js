@@ -14,17 +14,21 @@ import {
   Easing,
   ActivityIndicator,
 } from "react-native";
-import { Dialog, Button } from "react-native-paper";
+import { Dialog } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useV2Catalog } from "../../context/V2CatalogContext";
 import { useKeypad, KeypadModalDock } from "../../context/KeypadContext";
 
 export function ScopeBadge({ scope, style }) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
+  const isDark = Boolean(theme?.isDarkMode);
+
   let iconName = "public";
   let label = "Global";
-  let badgeBg = "#EFF6FF";
-  let badgeColor = "#2563EB";
+  let badgeBg = isDark ? "rgba(59, 130, 246, 0.16)" : "#EFF6FF";
+  let badgeColor = isDark ? "#60A5FA" : "#2563EB";
 
   const scopeStr = String(scope || "").toLowerCase();
   switch (scopeStr) {
@@ -32,15 +36,15 @@ export function ScopeBadge({ scope, style }) {
     case "":
       iconName = "public";
       label = "Global";
-      badgeBg = "#EFF6FF";
-      badgeColor = "#2563EB";
+      badgeBg = isDark ? "rgba(59, 130, 246, 0.16)" : "#EFF6FF";
+      badgeColor = isDark ? "#60A5FA" : "#2563EB";
       break;
     case "group":
     case "grupal":
       iconName = "group";
       label = "Grupal";
-      badgeBg = "#F3E8FF";
-      badgeColor = "#7E22CE";
+      badgeBg = isDark ? "rgba(168, 85, 247, 0.16)" : "#F3E8FF";
+      badgeColor = isDark ? "#C084FC" : "#7E22CE";
       break;
     case "user":
     case "usuario":
@@ -48,14 +52,14 @@ export function ScopeBadge({ scope, style }) {
     case "individuo":
       iconName = "person";
       label = "Individual";
-      badgeBg = "#ECFDF5";
-      badgeColor = "#059669";
+      badgeBg = isDark ? "rgba(34, 197, 94, 0.16)" : "#ECFDF5";
+      badgeColor = isDark ? "#34D399" : "#059669";
       break;
     default:
       iconName = "info-outline";
       label = scope || "General";
-      badgeBg = "#F1F5F9";
-      badgeColor = "#475569";
+      badgeBg = isDark ? theme.colors.surfaceSubtle : "#F1F5F9";
+      badgeColor = isDark ? theme.colors.textSecondary : "#475569";
   }
 
   return (
@@ -160,7 +164,8 @@ export default function RestringidosV2Modal({
   onSelectNumero = null,
   forceBottomSheet = false,
 }) {
-  const { theme } = useTheme();
+  const { theme, desktopDrawerOffset = 0 } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { apiCall } = useV2Catalog();
   const {
     openKeypad,
@@ -172,7 +177,8 @@ export default function RestringidosV2Modal({
   } = useKeypad();
 
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = !forceBottomSheet && width > 710;
@@ -380,13 +386,21 @@ export default function RestringidosV2Modal({
             </Text>
             {drawLabel ? (
               <View style={styles.editionBadge}>
-                <MaterialIcons name="schedule" size={12} color="#475569" />
+                <MaterialIcons
+                  name="schedule"
+                  size={12}
+                  color={theme.isDarkMode ? theme.colors.icon : "#475569"}
+                />
                 <Text style={styles.editionBadgeText}>{drawLabel}</Text>
               </View>
             ) : null}
             {rulesDate ? (
               <View style={styles.dateBadge}>
-                <MaterialIcons name="event" size={12} color="#64748B" />
+                <MaterialIcons
+                  name="event"
+                  size={12}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
                 <Text style={styles.dateBadgeText}>{rulesDate}</Text>
               </View>
             ) : null}
@@ -403,7 +417,7 @@ export default function RestringidosV2Modal({
             <MaterialIcons
               name={showGeneralLimits ? "expand-less" : "expand-more"}
               size={15}
-              color={primaryColor}
+              color={accentColor}
             />
           </TouchableOpacity>
         </View>
@@ -436,20 +450,28 @@ export default function RestringidosV2Modal({
         <View
           style={[
             styles.searchContainer,
-            isSearchFocused && { borderColor: primaryColor },
+            isSearchFocused && { borderColor: accentColor },
           ]}
         >
           <MaterialIcons
             name="search"
             size={18}
-            color={isSearchFocused ? primaryColor : "#94A3B8"}
+            color={
+              isSearchFocused
+                ? accentColor
+                : theme.isDarkMode
+                  ? theme.colors.textMuted
+                  : "#94A3B8"
+            }
             style={styles.searchIcon}
           />
           <TextInput
             ref={searchInputRef}
             style={styles.searchInput}
             placeholder="Buscar número o modalidad..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={
+              theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+            }
             showSoftInputOnFocus={false}
             inputMode="none"
             value={searchText}
@@ -484,7 +506,11 @@ export default function RestringidosV2Modal({
               style={styles.searchClearBtn}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+              <MaterialIcons
+                name="cancel"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+              />
             </TouchableOpacity>
           )}
           {isWeb && (
@@ -514,8 +540,10 @@ export default function RestringidosV2Modal({
                 size={18}
                 color={
                   isKeypadVisible && activeFieldId === "restringidos_search"
-                    ? primaryColor
-                    : "#64748B"
+                    ? accentColor
+                    : theme.isDarkMode
+                      ? theme.colors.icon
+                      : "#64748B"
                 }
               />
             </TouchableOpacity>
@@ -523,7 +551,7 @@ export default function RestringidosV2Modal({
         </View>
 
         {/* Encabezado de la tabla con estética V1/V2 */}
-        <View style={styles.tableHeaderRow}>
+        <View style={[styles.tableHeaderRow, { backgroundColor: primaryColor }]}>
           <Text style={[styles.headerColText, { width: 50 }]}>Nº</Text>
           <Text style={[styles.headerColText, { width: 84, textAlign: "center" }]}>
             MODALIDAD
@@ -580,15 +608,24 @@ export default function RestringidosV2Modal({
         >
           {loading ? (
             <View style={styles.emptyContainer}>
-              <ActivityIndicator size="small" color={primaryColor} />
+              <ActivityIndicator size="small" color={accentColor} />
               <Text style={styles.emptyText}>
                 Consultando disponibilidad de límites...
               </Text>
             </View>
           ) : errorMsg ? (
             <View style={styles.emptyContainer}>
-              <MaterialIcons name="error-outline" size={32} color="#EF4444" />
-              <Text style={[styles.emptyTitle, { color: "#EF4444" }]}>
+              <MaterialIcons
+                name="error-outline"
+                size={32}
+                color={theme.isDarkMode ? "#F87171" : "#EF4444"}
+              />
+              <Text
+                style={[
+                  styles.emptyTitle,
+                  { color: theme.isDarkMode ? "#F87171" : "#EF4444" },
+                ]}
+              >
                 Error al consultar
               </Text>
               <Text style={styles.emptySubtitle}>{errorMsg}</Text>
@@ -604,7 +641,7 @@ export default function RestringidosV2Modal({
               <MaterialIcons
                 name="check-circle-outline"
                 size={36}
-                color="#CBD5E1"
+                color={theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"}
               />
               <Text style={styles.emptyTitle}>
                 {searchText ? "Sin coincidencias" : "Sin restricciones"}
@@ -759,11 +796,15 @@ export default function RestringidosV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               top: dialogTop,
-              left: 0,
-              width: 420,
+              left: desktopDrawerOffset,
+              width: Math.min(420, Math.max(300, width - desktopDrawerOffset - 40)),
               maxHeight: dialogMaxH,
               marginTop: 0,
               marginBottom: 0,
@@ -782,40 +823,37 @@ export default function RestringidosV2Modal({
               marginTop: 0,
               paddingHorizontal: 18,
               paddingTop: 14,
-              paddingBottom: 2,
+              paddingBottom: 14,
             }}
           >
-            {/* Header escritorio idéntico a Venta 1 */}
+            {/* Header escritorio */}
             <View style={styles.webHeaderRow}>
-              <MaterialIcons
-                name="warning"
-                size={30}
-                color={primaryColor || "#000000"}
-              />
-              <Text style={styles.webTitle}>
-                RESTRINGIDOS DISPONIBLES
-              </Text>
+              <View style={styles.headerLeft}>
+                <View
+                  style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
+                >
+                  <MaterialIcons name="warning" size={20} color={accentColor} />
+                </View>
+                <Text style={styles.webTitle}>
+                  RESTRINGIDOS DISPONIBLES
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={handleClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
+              </TouchableOpacity>
             </View>
 
             {renderContent()}
           </Dialog.Content>
-
-          <Dialog.Actions
-            style={{
-              paddingHorizontal: 18,
-              paddingTop: 0,
-              paddingBottom: 8,
-              minHeight: 40,
-            }}
-          >
-            <Button
-              textColor="#EF4444"
-              style={styles.webCloseBtn}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
         </Dialog>
         <KeypadModalDock fieldPrefix="restringidos_" />
       </Modal>
@@ -850,7 +888,7 @@ export default function RestringidosV2Modal({
               <View
                 style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
               >
-                <MaterialIcons name="warning" size={19} color={primaryColor} />
+                <MaterialIcons name="warning" size={19} color={accentColor} />
               </View>
               <Text style={styles.mobileTitle} numberOfLines={1}>
                 {selectedSorteo?.name
@@ -864,7 +902,11 @@ export default function RestringidosV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -878,7 +920,7 @@ export default function RestringidosV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -887,6 +929,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: 10,
     gap: 8,
   },

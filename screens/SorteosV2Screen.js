@@ -21,7 +21,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useV2Catalog, filterOpenDraws } from "../context/V2CatalogContext";
 import SorteoDetalleV2Screen from "./SorteoDetalleV2Screen";
 
@@ -32,6 +32,7 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
   const route = useRoute();
   const { userData, logout } = useAuth();
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const {
     sorteos,
     selectedSorteo: globalSelectedSorteo,
@@ -74,7 +75,13 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
 
     navigation.setOptions({
       title: "SORTEOS",
-      headerStyle: { backgroundColor: theme.primary },
+      headerStyle: {
+        backgroundColor: theme.primary,
+        ...(theme.isDarkMode && {
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.headerBorder,
+        }),
+      },
       headerTintColor: "#fff",
       headerRight: () => (
         <TouchableOpacity
@@ -151,9 +158,14 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
         onPress={() => handleSelectSorteo(item)}
         style={[
           styles.sorteoCard,
+          theme.isDarkMode && { backgroundColor: theme.colors.surfaceSubtle },
           isSelected && {
-            borderColor: theme.primary,
-            backgroundColor: `${theme.primary}0D`,
+            borderColor: theme.isDarkMode
+              ? theme.colors.borderStrong
+              : theme.primary,
+            backgroundColor: theme.isDarkMode
+              ? theme.accentTint
+              : `${theme.primary}0D`,
           },
         ]}
       >
@@ -162,7 +174,7 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
             <Text
               style={[
                 styles.itemTitle,
-                isSelected && { color: theme.primary },
+                isSelected && { color: theme.accentText },
               ]}
               numberOfLines={1}
             >
@@ -180,7 +192,13 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
             <MaterialIcons
               name="chevron-right"
               size={20}
-              color={isSelected ? theme.primary : "#94A3B8"}
+              color={
+                isSelected
+                  ? theme.accentText
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#94A3B8"
+              }
             />
           </View>
         </View>
@@ -190,12 +208,23 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
             <MaterialIcons
               name="schedule"
               size={13}
-              color={isOpen ? "#16A34A" : "#64748B"}
+              color={
+                isOpen
+                  ? theme.isDarkMode
+                    ? "#4ADE80"
+                    : "#16A34A"
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#64748B"
+              }
             />
             <Text
               style={[
                 styles.timeText,
-                isOpen && { color: "#16A34A", fontWeight: "700" },
+                isOpen && {
+                  color: theme.isDarkMode ? "#4ADE80" : "#16A34A",
+                  fontWeight: "700",
+                },
               ]}
             >
               {isOpen ? `Cierra ${closeTimeStr}` : "Cerrado"}
@@ -205,14 +234,19 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
           {mainPayout ? (
             <View style={styles.pagaBadge}>
               <Text style={styles.pagaText}>PAGA</Text>
-              <Text style={[styles.vecesText, { color: theme.primary }]}>
+              <Text style={[styles.vecesText, { color: theme.accentText }]}>
                 {mainPayout}
               </Text>
             </View>
           ) : jackpotAmount ? (
             <View style={styles.pagaBadge}>
               <Text style={styles.pagaText}>POZO</Text>
-              <Text style={[styles.vecesText, { color: "#059669" }]}>
+              <Text
+                style={[
+                  styles.vecesText,
+                  { color: theme.isDarkMode ? "#34D399" : "#059669" },
+                ]}
+              >
                 ₡{jackpotAmount.toLocaleString()}
               </Text>
             </View>
@@ -223,7 +257,12 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
   };
 
   return (
-    <View style={styles.mainContainer}>
+    <View
+      style={[
+        styles.mainContainer,
+        theme.isDarkMode && { backgroundColor: theme.colors.background },
+      ]}
+    >
       {loadingCatalog && (
         <TouchableWithoutFeedback onPress={() => {}}>
           <View style={styles.loadingOverlay}>
@@ -272,7 +311,9 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
                     <MaterialIcons
                       name="event-busy"
                       size={36}
-                      color="#CBD5E1"
+                      color={
+                        theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"
+                      }
                     />
                     <Text style={styles.emptyTitle}>Sin sorteos</Text>
                     <Text style={styles.emptySubtitle}>
@@ -281,10 +322,25 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
                     </Text>
                     <TouchableOpacity
                       onPress={() => refreshCatalog(true)}
-                      style={[styles.filterPill, { flex: 0, paddingHorizontal: 14, marginTop: 6, borderColor: theme.primary }]}
+                      style={[
+                        styles.filterPill,
+                        {
+                          flex: 0,
+                          paddingHorizontal: 14,
+                          marginTop: 6,
+                          borderColor: theme.isDarkMode
+                            ? theme.colors.borderStrong
+                            : theme.primary,
+                        },
+                      ]}
                       activeOpacity={0.75}
                     >
-                      <Text style={[styles.filterPillText, { color: theme.primary }]}>
+                      <Text
+                        style={[
+                          styles.filterPillText,
+                          { color: theme.accentText },
+                        ]}
+                      >
                         Reintentar
                       </Text>
                     </TouchableOpacity>
@@ -311,13 +367,17 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
                 <View
                   style={[
                     styles.placeholderIconWrap,
-                    { backgroundColor: `${theme.primary}12` },
+                    {
+                      backgroundColor: theme.isDarkMode
+                        ? theme.accentTint
+                        : `${theme.primary}12`,
+                    },
                   ]}
                 >
                   <MaterialIcons
                     name="touch-app"
                     size={36}
-                    color={theme.primary}
+                    color={theme.accentText}
                   />
                 </View>
                 <Text style={styles.placeholderTitle}>
@@ -339,7 +399,7 @@ const SorteosV2Screen = forwardRef(function SorteosV2Screen(
 
 export default SorteosV2Screen;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   mainContainer: {
     flex: 1,
     backgroundColor: "#F1F5F9",

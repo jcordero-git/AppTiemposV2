@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import {
   combinationsCount,
   formatLottoBalls,
@@ -37,8 +37,10 @@ export default function LottoGridV2Modal({
   onQuickGalloTapado,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#1B8755";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
 
@@ -210,15 +212,21 @@ export default function LottoGridV2Modal({
             style={[
               styles.revChip,
               useRevancha && {
-                backgroundColor: primaryColor,
-                borderColor: primaryColor,
+                backgroundColor: theme.isDarkMode ? "#3A3A46" : primaryColor,
+                borderColor: theme.isDarkMode ? "#525260" : primaryColor,
               },
             ]}
           >
             <MaterialIcons
               name={useRevancha ? "check-circle" : "radio-button-unchecked"}
               size={16}
-              color={useRevancha ? "#FFFFFF" : "#475569"}
+              color={
+                useRevancha
+                  ? "#FFFFFF"
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#475569"
+              }
             />
             <Text
               style={[
@@ -235,7 +243,11 @@ export default function LottoGridV2Modal({
           onPress={() => handleRandomPickInGrid(5)}
           style={styles.randomBtn}
         >
-          <MaterialIcons name="casino" size={16} color="#0F172A" />
+          <MaterialIcons
+            name="casino"
+            size={16}
+            color={theme.isDarkMode ? theme.colors.text : "#0F172A"}
+          />
           <Text style={styles.randomBtnText}>Azar 5</Text>
         </TouchableOpacity>
 
@@ -259,8 +271,8 @@ export default function LottoGridV2Modal({
               style={[
                 styles.ballCell,
                 isSelected && {
-                  backgroundColor: primaryColor,
-                  borderColor: primaryColor,
+                  backgroundColor: theme.isDarkMode ? "#3A3A46" : primaryColor,
+                  borderColor: theme.isDarkMode ? "#636374" : primaryColor,
                 },
               ]}
             >
@@ -281,7 +293,11 @@ export default function LottoGridV2Modal({
       {onQuickGalloTapado && (
         <View style={styles.quickGalloStrip}>
           <View style={styles.quickGalloLabelRow}>
-            <MaterialIcons name="casino" size={15} color="#64748B" />
+            <MaterialIcons
+              name="casino"
+              size={15}
+              color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+            />
             <Text style={styles.quickGalloLabel}>Gallos directos:</Text>
           </View>
           {[1, 3, 5].map((cnt) => (
@@ -316,6 +332,10 @@ export default function LottoGridV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -343,7 +363,7 @@ export default function LottoGridV2Modal({
                     { backgroundColor: iconBgColor },
                   ]}
                 >
-                  <MaterialIcons name="apps" size={20} color={primaryColor} />
+                  <MaterialIcons name="apps" size={20} color={accentColor} />
                 </View>
                 <View style={{ flexShrink: 1 }}>
                   <Text style={styles.webTitle}>
@@ -364,7 +384,11 @@ export default function LottoGridV2Modal({
                 style={styles.closeButton}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
               </TouchableOpacity>
             </View>
 
@@ -378,21 +402,19 @@ export default function LottoGridV2Modal({
 
           <Dialog.Actions>
             <Button
-              textColor="#EF4444"
-              style={styles.actionBtnWeb}
-              labelStyle={styles.actionBtnLabel}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-            <Button
               mode="contained"
               buttonColor={
-                balls.length >= requiredCount ? "#0F172A" : "#CBD5E1"
+                balls.length >= requiredCount
+                  ? theme.isDarkMode
+                    ? "#2B2B34"
+                    : "#0F172A"
+                  : theme.isDarkMode
+                    ? theme.colors.surfaceMuted
+                    : "#CBD5E1"
               }
               textColor="#FFFFFF"
               disabled={balls.length < requiredCount}
-              style={{ borderRadius: 8, height: 40, justifyContent: "center", marginBottom: 4, marginLeft: 8 }}
+              style={{ borderRadius: 8, height: 40, justifyContent: "center", marginBottom: 4 }}
               onPress={handleConfirm}
             >
               APLICAR{combos > 0 ? ` (${combos})` : ""}
@@ -434,7 +456,7 @@ export default function LottoGridV2Modal({
                   { backgroundColor: iconBgColor },
                 ]}
               >
-                <MaterialIcons name="apps" size={20} color={primaryColor} />
+                <MaterialIcons name="apps" size={20} color={accentColor} />
               </View>
               <View style={{ flexShrink: 1 }}>
                 <Text style={styles.mobileTitle}>
@@ -455,7 +477,11 @@ export default function LottoGridV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -475,7 +501,13 @@ export default function LottoGridV2Modal({
                 styles.confirmActionButton,
                 {
                   backgroundColor:
-                    balls.length >= requiredCount ? "#0F172A" : "#CBD5E1",
+                    balls.length >= requiredCount
+                      ? theme.isDarkMode
+                        ? "#2B2B34"
+                        : "#0F172A"
+                      : theme.isDarkMode
+                        ? theme.colors.surfaceMuted
+                        : "#CBD5E1",
                 },
               ]}
               disabled={balls.length < requiredCount}
@@ -496,7 +528,7 @@ export default function LottoGridV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -521,9 +553,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 32,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },

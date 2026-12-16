@@ -21,7 +21,7 @@ import { es } from "date-fns/locale";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import DatePickerWeb from "../components/DatePickerWeb";
 
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useSnackbar } from "../context/SnackbarContext";
 import { useV2Catalog } from "../context/V2CatalogContext";
@@ -86,7 +86,8 @@ const formatCurrency = (val) => {
 
 export default function HistorialV2Screen({ navigation }) {
   const { showSnackbar, showConfirm } = useSnackbar();
-  const { theme } = useTheme();
+  const { theme, paperTheme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { logout, userData } = useAuth();
   const { sorteos, refreshCatalog, backendUrl, token, apiCall } =
     useV2Catalog();
@@ -369,7 +370,13 @@ export default function HistorialV2Screen({ navigation }) {
     if (!navigation?.setOptions) return;
     navigation.setOptions({
       title: "HISTORIAL",
-      headerStyle: { backgroundColor: theme.primary },
+      headerStyle: {
+        backgroundColor: theme.primary,
+        ...(theme.isDarkMode && {
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.headerBorder,
+        }),
+      },
       headerTintColor: "#fff",
       headerRight: () => (
         <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -390,7 +397,13 @@ export default function HistorialV2Screen({ navigation }) {
         </View>
       ),
     });
-  }, [navigation, theme.primary, actualizaHistorial]);
+  }, [
+    navigation,
+    theme.primary,
+    theme.isDarkMode,
+    theme.colors.headerBorder,
+    actualizaHistorial,
+  ]);
 
   const openTicketsModal = async (row) => {
     Keyboard.dismiss();
@@ -507,10 +520,34 @@ export default function HistorialV2Screen({ navigation }) {
   const renderMovementItem = (row) => {
     const amount = Number(row.amount || 0);
     const positive = amount >= 0;
-    const accentColor = positive ? "#16A34A" : "#DC2626";
-    const chipBgColor = positive ? "#DCFCE7" : "#FEE2E2";
-    const chipBorderColor = positive ? "#86EFAC" : "#FCA5A5";
-    const chipTextColor = positive ? "#15803D" : "#B91C1C";
+    const accentColor = positive
+      ? theme.isDarkMode
+        ? "#4ADE80"
+        : "#16A34A"
+      : theme.isDarkMode
+        ? "#F87171"
+        : "#DC2626";
+    const chipBgColor = positive
+      ? theme.isDarkMode
+        ? "rgba(34, 197, 94, 0.16)"
+        : "#DCFCE7"
+      : theme.isDarkMode
+        ? "rgba(239, 68, 68, 0.18)"
+        : "#FEE2E2";
+    const chipBorderColor = positive
+      ? theme.isDarkMode
+        ? "rgba(34, 197, 94, 0.38)"
+        : "#86EFAC"
+      : theme.isDarkMode
+        ? "rgba(239, 68, 68, 0.4)"
+        : "#FCA5A5";
+    const chipTextColor = positive
+      ? theme.isDarkMode
+        ? "#4ADE80"
+        : "#15803D"
+      : theme.isDarkMode
+        ? "#F87171"
+        : "#B91C1C";
     const chipLabel = positive ? "PAGO RECIBIDO" : "PAGO ENVIADO";
 
     const dateObj = row.date instanceof Date ? row.date : new Date(row.date);
@@ -580,7 +617,7 @@ export default function HistorialV2Screen({ navigation }) {
             <Text
               style={[
                 styles.itemMainAmount,
-                { color: positive ? "#16A34A" : "#DC2626" },
+                { color: accentColor },
               ]}
             >
               {positive ? "+" : "-"}
@@ -681,8 +718,22 @@ export default function HistorialV2Screen({ navigation }) {
               ) : null}
 
               {hasMulti ? (
-                <View style={styles.resultPillMulti}>
-                  <Text style={styles.resultPillMultiText} numberOfLines={1}>
+                <View
+                  style={[
+                    styles.resultPillMulti,
+                    theme.isDarkMode && {
+                      backgroundColor: "rgba(99, 102, 241, 0.18)",
+                      borderColor: "rgba(129, 140, 248, 0.4)",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.resultPillMultiText,
+                      theme.isDarkMode && { color: "#A5B4FC" },
+                    ]}
+                    numberOfLines={1}
+                  >
                     ✖️ {result.multiplier}
                   </Text>
                 </View>
@@ -813,7 +864,15 @@ export default function HistorialV2Screen({ navigation }) {
             <Text
               style={[
                 styles.itemMainAmount,
-                { color: mainPositive ? "#16A34A" : "#DC2626" },
+                {
+                  color: mainPositive
+                    ? theme.isDarkMode
+                      ? "#4ADE80"
+                      : "#16A34A"
+                    : theme.isDarkMode
+                      ? "#F87171"
+                      : "#DC2626",
+                },
               ]}
             >
               {formatCurrency(mainAmount)}
@@ -861,7 +920,10 @@ export default function HistorialV2Screen({ navigation }) {
               activeOpacity={0.65}
             >
               <Text
-                style={[styles.metricCellLabel, { color: "#DC2626" }]}
+                style={[
+                  styles.metricCellLabel,
+                  { color: theme.isDarkMode ? "#F87171" : "#DC2626" },
+                ]}
                 numberOfLines={1}
               >
                 PREMIOS
@@ -881,7 +943,14 @@ export default function HistorialV2Screen({ navigation }) {
                 PREMIOS
               </Text>
               <Text
-                style={[styles.metricCellValue, { color: "#475569" }]}
+                style={[
+                  styles.metricCellValue,
+                  {
+                    color: theme.isDarkMode
+                      ? theme.colors.textSecondary
+                      : "#475569",
+                  },
+                ]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
@@ -900,12 +969,17 @@ export default function HistorialV2Screen({ navigation }) {
     ventaTotalFloat - comisionTotalFloat - premiosTotalFloat;
 
   return (
-    <Provider>
+    <Provider theme={paperTheme}>
       <View style={styles.container}>
         {loading && (
           <TouchableWithoutFeedback onPress={() => {}}>
-            <View style={styles.loadingOverlay}>
-              <ActivityIndicator size="large" color={theme.primary} />
+            <View
+              style={[
+                styles.loadingOverlay,
+                theme.isDarkMode && { backgroundColor: theme.colors.backdrop },
+              ]}
+            >
+              <ActivityIndicator size="large" color={theme.accentText} />
             </View>
           </TouchableWithoutFeedback>
         )}
@@ -931,6 +1005,10 @@ export default function HistorialV2Screen({ navigation }) {
                   style={[
                     styles.segmentedTab,
                     activePreset === "mes" && styles.segmentedTabActive,
+                    activePreset === "mes" &&
+                      theme.isDarkMode && {
+                        backgroundColor: theme.colors.surfaceMuted,
+                      },
                   ]}
                   onPress={() => handleSelectPreset("mes")}
                   activeOpacity={0.7}
@@ -939,7 +1017,7 @@ export default function HistorialV2Screen({ navigation }) {
                     style={[
                       styles.segmentedText,
                       activePreset === "mes" && {
-                        color: theme.primary,
+                        color: theme.accentText,
                         fontWeight: "700",
                       },
                     ]}
@@ -951,6 +1029,10 @@ export default function HistorialV2Screen({ navigation }) {
                   style={[
                     styles.segmentedTab,
                     activePreset === "semana" && styles.segmentedTabActive,
+                    activePreset === "semana" &&
+                      theme.isDarkMode && {
+                        backgroundColor: theme.colors.surfaceMuted,
+                      },
                   ]}
                   onPress={() => handleSelectPreset("semana")}
                   activeOpacity={0.7}
@@ -959,7 +1041,7 @@ export default function HistorialV2Screen({ navigation }) {
                     style={[
                       styles.segmentedText,
                       activePreset === "semana" && {
-                        color: theme.primary,
+                        color: theme.accentText,
                         fontWeight: "700",
                       },
                     ]}
@@ -971,6 +1053,10 @@ export default function HistorialV2Screen({ navigation }) {
                   style={[
                     styles.segmentedTab,
                     activePreset === "hoy" && styles.segmentedTabActive,
+                    activePreset === "hoy" &&
+                      theme.isDarkMode && {
+                        backgroundColor: theme.colors.surfaceMuted,
+                      },
                   ]}
                   onPress={() => handleSelectPreset("hoy")}
                   activeOpacity={0.7}
@@ -979,7 +1065,7 @@ export default function HistorialV2Screen({ navigation }) {
                     style={[
                       styles.segmentedText,
                       activePreset === "hoy" && {
-                        color: theme.primary,
+                        color: theme.accentText,
                         fontWeight: "700",
                       },
                     ]}
@@ -992,6 +1078,10 @@ export default function HistorialV2Screen({ navigation }) {
                     styles.segmentedTabIcon,
                     (showCustomDates || activePreset === "custom") &&
                       styles.segmentedTabActive,
+                    (showCustomDates || activePreset === "custom") &&
+                      theme.isDarkMode && {
+                        backgroundColor: theme.colors.surfaceMuted,
+                      },
                   ]}
                   onPress={() => handleSelectPreset("custom")}
                   activeOpacity={0.7}
@@ -1001,8 +1091,10 @@ export default function HistorialV2Screen({ navigation }) {
                     size={18}
                     color={
                       showCustomDates || activePreset === "custom"
-                        ? theme.primary
-                        : "#64748B"
+                        ? theme.accentText
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -1015,6 +1107,7 @@ export default function HistorialV2Screen({ navigation }) {
                       <View style={styles.webDateItem}>
                         <DatePickerWeb
                           value={fechaDesde}
+                          label="DESDE"
                           isDropdown={true}
                           onChange={(d) => d && setfechaDesde(d)}
                         />
@@ -1022,6 +1115,7 @@ export default function HistorialV2Screen({ navigation }) {
                       <View style={styles.webDateItem}>
                         <DatePickerWeb
                           value={fechaHasta}
+                          label="HASTA"
                           isDropdown={true}
                           onChange={(d) => d && setfechaHasta(d)}
                         />
@@ -1033,7 +1127,13 @@ export default function HistorialV2Screen({ navigation }) {
                         style={styles.nativeDateButton}
                         onPress={() => setShowPickerDesde(true)}
                       >
-                        <MaterialIcons name="event" size={16} color="#64748B" />
+                        <MaterialIcons
+                          name="event"
+                          size={16}
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
+                        />
                         <Text style={styles.nativeDateText}>
                           {formatDate(fechaDesde, "dd/MM/yyyy")}
                         </Text>
@@ -1043,7 +1143,13 @@ export default function HistorialV2Screen({ navigation }) {
                         style={styles.nativeDateButton}
                         onPress={() => setShowPickerHasta(true)}
                       >
-                        <MaterialIcons name="event" size={16} color="#64748B" />
+                        <MaterialIcons
+                          name="event"
+                          size={16}
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
+                        />
                         <Text style={styles.nativeDateText}>
                           {formatDate(fechaHasta, "dd/MM/yyyy")}
                         </Text>
@@ -1083,7 +1189,16 @@ export default function HistorialV2Screen({ navigation }) {
                   <Text
                     style={[
                       styles.kpiAmountMain,
-                      { color: balancePeriodo >= 0 ? "#16A34A" : "#DC2626" },
+                      {
+                        color:
+                          balancePeriodo >= 0
+                            ? theme.isDarkMode
+                              ? "#4ADE80"
+                              : "#16A34A"
+                            : theme.isDarkMode
+                              ? "#F87171"
+                              : "#DC2626",
+                      },
                     ]}
                   >
                     {formatCurrency(balancePeriodo)}
@@ -1106,7 +1221,16 @@ export default function HistorialV2Screen({ navigation }) {
                   <Text
                     style={[
                       styles.kpiAmountAccent,
-                      { color: premiosTotalFloat > 0 ? "#DC2626" : "#475569" },
+                      {
+                        color:
+                          premiosTotalFloat > 0
+                            ? theme.isDarkMode
+                              ? "#F87171"
+                              : "#DC2626"
+                            : theme.isDarkMode
+                              ? theme.colors.textSecondary
+                              : "#475569",
+                      },
                     ]}
                   >
                     {formatCurrency(premiosTotalFloat)}
@@ -1118,7 +1242,16 @@ export default function HistorialV2Screen({ navigation }) {
                   <Text
                     style={[
                       styles.kpiAmountAccent,
-                      { color: comisionTotalFloat > 0 ? "#B91C1C" : "#475569" },
+                      {
+                        color:
+                          comisionTotalFloat > 0
+                            ? theme.isDarkMode
+                              ? "#F87171"
+                              : "#B91C1C"
+                            : theme.isDarkMode
+                              ? theme.colors.textSecondary
+                              : "#475569",
+                      },
                     ]}
                   >
                     {formatCurrency(comisionTotalFloat)}
@@ -1137,7 +1270,13 @@ export default function HistorialV2Screen({ navigation }) {
                           styles.kpiAmountAccent,
                           {
                             color:
-                              movimientosTotalFloat >= 0 ? "#0284C7" : "#DC2626",
+                              movimientosTotalFloat >= 0
+                                ? theme.isDarkMode
+                                  ? "#38BDF8"
+                                  : "#0284C7"
+                                : theme.isDarkMode
+                                  ? "#F87171"
+                                  : "#DC2626",
                           },
                         ]}
                       >
@@ -1205,7 +1344,9 @@ export default function HistorialV2Screen({ navigation }) {
                     <MaterialIcons
                       name="receipt-long"
                       size={48}
-                      color="#CBD5E1"
+                      color={
+                        theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"
+                      }
                     />
                     <Text style={styles.emptyTitle}>Sin movimientos</Text>
                     <Text style={styles.emptySubtitle}>
@@ -1226,10 +1367,25 @@ export default function HistorialV2Screen({ navigation }) {
               style={[
                 styles.statusPill,
                 total > 0
-                  ? { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }
+                  ? theme.isDarkMode
+                    ? {
+                        backgroundColor: "rgba(34, 197, 94, 0.16)",
+                        borderColor: "rgba(34, 197, 94, 0.38)",
+                      }
+                    : { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }
                   : total < 0
-                  ? { backgroundColor: "#FEE2E2", borderColor: "#FCA5A5" }
-                  : { backgroundColor: "#F1F5F9", borderColor: "#CBD5E1" },
+                    ? theme.isDarkMode
+                      ? {
+                          backgroundColor: "rgba(239, 68, 68, 0.18)",
+                          borderColor: "rgba(239, 68, 68, 0.4)",
+                        }
+                      : { backgroundColor: "#FEE2E2", borderColor: "#FCA5A5" }
+                    : theme.isDarkMode
+                      ? {
+                          backgroundColor: theme.colors.surfaceSubtle,
+                          borderColor: theme.colors.borderStrong,
+                        }
+                      : { backgroundColor: "#F1F5F9", borderColor: "#CBD5E1" },
               ]}
             >
               <Text
@@ -1238,10 +1394,16 @@ export default function HistorialV2Screen({ navigation }) {
                   {
                     color:
                       total > 0
-                        ? "#16A34A"
+                        ? theme.isDarkMode
+                          ? "#4ADE80"
+                          : "#16A34A"
                         : total < 0
-                        ? "#DC2626"
-                        : "#475569",
+                          ? theme.isDarkMode
+                            ? "#F87171"
+                            : "#DC2626"
+                          : theme.isDarkMode
+                            ? theme.colors.textSecondary
+                            : "#475569",
                   },
                 ]}
               >
@@ -1257,7 +1419,17 @@ export default function HistorialV2Screen({ navigation }) {
                 styles.totalValue,
                 {
                   color:
-                    total > 0 ? "#16A34A" : total < 0 ? "#DC2626" : "#0F172A",
+                    total > 0
+                      ? theme.isDarkMode
+                        ? "#4ADE80"
+                        : "#16A34A"
+                      : total < 0
+                        ? theme.isDarkMode
+                          ? "#F87171"
+                          : "#DC2626"
+                        : theme.isDarkMode
+                          ? theme.colors.text
+                          : "#0F172A",
                 },
               ]}
             >
@@ -1318,7 +1490,7 @@ export default function HistorialV2Screen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F8FAFC",

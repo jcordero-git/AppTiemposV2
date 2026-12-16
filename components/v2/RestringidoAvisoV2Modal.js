@@ -14,6 +14,7 @@ import {
   StatusBar,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { parseViolationDetails } from "../../utils/v2/restrictionViolationUtils";
 
 let ReactDOM = null;
@@ -36,6 +37,8 @@ export default function RestringidoAvisoV2Modal({
   hasZeroAvailableInMixed = false,
   title = "Límite de venta superado",
 }) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
 
@@ -212,12 +215,28 @@ export default function RestringidoAvisoV2Modal({
                   ) : null}
 
                   {d.wouldBeNum !== null ? (
-                    <View style={styles.metricRowExceeded}>
-                      <Text style={styles.metricLabelExceeded}>
+                    <View
+                      style={[
+                        styles.metricRowExceeded,
+                        theme.isDarkMode && {
+                          backgroundColor: "rgba(234, 88, 12, 0.16)",
+                          borderColor: "rgba(251, 146, 60, 0.35)",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.metricLabelExceeded,
+                          theme.isDarkMode && { color: "#FDBA74" },
+                        ]}
+                      >
                         Esta venta llegaría a:
                       </Text>
                       <Text
-                        style={styles.metricValueExceeded}
+                        style={[
+                          styles.metricValueExceeded,
+                          theme.isDarkMode && { color: "#FB923C" },
+                        ]}
                         numberOfLines={1}
                       >
                         ₡{d.wouldBeNum.toLocaleString()}
@@ -247,7 +266,10 @@ export default function RestringidoAvisoV2Modal({
                     styles.availableLabel,
                     hasAvailable
                       ? styles.availableLabelPositive
-                      : styles.availableLabelZero,
+                      : [
+                          styles.availableLabelZero,
+                          theme.isDarkMode && { color: "#FCA5A5" },
+                        ],
                   ]}
                 >
                   Disponible:
@@ -282,7 +304,11 @@ export default function RestringidoAvisoV2Modal({
             onPress={() => triggerAction(onAcceptRemove || onClose)}
             activeOpacity={0.75}
           >
-            <MaterialIcons name="delete-outline" size={16} color="#DC2626" />
+            <MaterialIcons
+              name="delete-outline"
+              size={16}
+              color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+            />
             <Text style={styles.removeBtnText}>ELIMINAR</Text>
           </TouchableOpacity>
 
@@ -326,21 +352,37 @@ export default function RestringidoAvisoV2Modal({
       <View style={styles.webOverlay}>
         <View style={styles.webBackdrop} />
         <View style={[styles.webCard, { maxHeight: height * 0.85 }]}>
-          <View style={styles.webHeaderRow}>
-            <View
-              style={[
-                styles.iconCircle,
-                {
-                  backgroundColor: "#FEF2F2",
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                },
-              ]}
-            >
-              <MaterialIcons name="warning" size={21} color="#DC2626" />
+          <View style={[styles.webHeaderRow, { justifyContent: "space-between" }]}>
+            <View style={styles.headerLeft}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: theme.isDarkMode
+                      ? "rgba(239, 68, 68, 0.16)"
+                      : "#FEF2F2",
+                  },
+                ]}
+              >
+                <MaterialIcons
+                  name="warning"
+                  size={20}
+                  color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+                />
+              </View>
+              <Text style={styles.webTitle}>{title.toUpperCase()}</Text>
             </View>
-            <Text style={styles.webTitle}>{title.toUpperCase()}</Text>
+            <TouchableOpacity
+              onPress={() => triggerAction(onClose || onAcceptRemove)}
+              style={styles.closeButton}
+              activeOpacity={0.7}
+            >
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
+            </TouchableOpacity>
           </View>
 
           <View style={styles.divider} />
@@ -392,13 +434,37 @@ export default function RestringidoAvisoV2Modal({
         >
           <View style={styles.mobileHeaderRow}>
             <View style={styles.headerLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: "#FEF2F2" }]}>
-                <MaterialIcons name="warning" size={19} color="#DC2626" />
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: theme.isDarkMode
+                      ? "rgba(239, 68, 68, 0.16)"
+                      : "#FEF2F2",
+                  },
+                ]}
+              >
+                <MaterialIcons
+                  name="warning"
+                  size={19}
+                  color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+                />
               </View>
               <Text style={styles.mobileTitle} numberOfLines={1}>
                 {title.toUpperCase()}
               </Text>
             </View>
+            <TouchableOpacity
+              onPress={() => triggerAction(onClose || onAcceptRemove)}
+              style={styles.closeButton}
+              activeOpacity={0.7}
+            >
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
+            </TouchableOpacity>
           </View>
 
           <View style={styles.divider} />
@@ -414,7 +480,7 @@ export default function RestringidoAvisoV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   webOverlay: {
     ...StyleSheet.absoluteFillObject,
     ...(Platform.OS === "web" && {
@@ -426,7 +492,7 @@ const styles = StyleSheet.create({
       width: "100vw",
       height: "100vh",
     }),
-    backgroundColor: "rgba(15, 23, 42, 0.52)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-start",
     alignItems: "flex-end",
     zIndex: 99999999,
@@ -484,7 +550,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
     zIndex: 1,
     ...(Platform.OS === "web" && {
       position: "fixed",
@@ -537,6 +603,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flex: 1,
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+    justifyContent: "center",
+    alignItems: "center",
   },
   iconCircle: {
     width: 32,

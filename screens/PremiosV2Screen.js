@@ -28,7 +28,7 @@ import * as FileSystem from "expo-file-system";
 
 import { useSnackbar } from "../context/SnackbarContext";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useTour } from "../context/TourContext";
 import { useKeypad } from "../context/KeypadContext";
 import { getKeypadHeight } from "../components/v2/NumericKeypadV2";
@@ -138,7 +138,8 @@ export default function PremiosV2Screen({ navigation }) {
   const paperSize =
     getPaperColumns(ticketProfile?.printerSize) >= 48 ? "80" : "58";
   const previewPaperWidth = paperSize === "80" ? 345 : 230;
-  const { theme } = useTheme();
+  const { theme, paperTheme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const {
     openKeypad,
     toggleKeypad,
@@ -876,7 +877,13 @@ export default function PremiosV2Screen({ navigation }) {
     if (!navigation?.setOptions) return;
     navigation.setOptions({
       title: "PREMIOS",
-      headerStyle: { backgroundColor: theme.primary },
+      headerStyle: {
+        backgroundColor: theme.primary,
+        ...(theme.isDarkMode && {
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.headerBorder,
+        }),
+      },
       headerTintColor: "#fff",
       headerRight: () => (
         <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -894,6 +901,8 @@ export default function PremiosV2Screen({ navigation }) {
   }, [
     navigation,
     theme.primary,
+    theme.isDarkMode,
+    theme.colors.headerBorder,
     selectedSorteo?.id,
     fechaStr,
     fetchPrizesAndDraws,
@@ -1190,7 +1199,11 @@ export default function PremiosV2Screen({ navigation }) {
     if (!result) {
       return (
         <View style={styles.resultStripEmpty}>
-          <MaterialIcons name="hourglass-empty" size={15} color="#64748B" />
+          <MaterialIcons
+            name="hourglass-empty"
+            size={15}
+            color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+          />
           <Text style={styles.resultStripEmptyText}>
             {activeDraw?.status === "SETTLED"
               ? "Sorteo liquidado"
@@ -1253,8 +1266,21 @@ export default function PremiosV2Screen({ navigation }) {
           )}
 
           {result.multiplier !== undefined && result.multiplier !== null && (
-            <View style={styles.resultPillMulti}>
-              <Text style={styles.resultPillMultiText}>
+            <View
+              style={[
+                styles.resultPillMulti,
+                theme.isDarkMode && {
+                  backgroundColor: "rgba(99, 102, 241, 0.18)",
+                  borderColor: "rgba(129, 140, 248, 0.4)",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.resultPillMultiText,
+                  theme.isDarkMode && { color: "#A5B4FC" },
+                ]}
+              >
                 ✖️ Multi: {result.multiplier}
               </Text>
             </View>
@@ -1436,7 +1462,7 @@ export default function PremiosV2Screen({ navigation }) {
                 marginTop: 4,
                 paddingTop: 4,
                 borderTopWidth: 1,
-                borderColor: "#E2E8F0",
+                borderColor: theme.isDarkMode ? theme.colors.border : "#E2E8F0",
               },
             ]}
           >
@@ -1453,7 +1479,13 @@ export default function PremiosV2Screen({ navigation }) {
             disabled={Boolean(isPaying)}
             style={[
               styles.btnPagarTicket,
-              { backgroundColor: "#0F172A" },
+              {
+                backgroundColor: theme.isDarkMode ? "#2B2B34" : "#0F172A",
+                ...(theme.isDarkMode && {
+                  borderWidth: 1,
+                  borderColor: theme.colors.borderStrong,
+                }),
+              },
               isPaying && { opacity: 0.6 },
             ]}
             onPress={() => confirmAndPayPrize(p)}
@@ -1470,12 +1502,17 @@ export default function PremiosV2Screen({ navigation }) {
   };
 
   return (
-    <Provider>
+    <Provider theme={paperTheme}>
       <View style={{ flex: 1 }}>
         {loading && (
           <TouchableWithoutFeedback>
-            <View style={styles.loadingOverlay}>
-              <ActivityIndicator size="large" color={theme.primary} />
+            <View
+              style={[
+                styles.loadingOverlay,
+                theme.isDarkMode && { backgroundColor: theme.colors.backdrop },
+              ]}
+            >
+              <ActivityIndicator size="large" color={theme.accentText} />
             </View>
           </TouchableWithoutFeedback>
         )}
@@ -1506,7 +1543,11 @@ export default function PremiosV2Screen({ navigation }) {
                     <Text
                       style={[
                         styles.summarySorteoText,
-                        !selectedSorteo && { color: "#94A3B8" },
+                        !selectedSorteo && {
+                          color: theme.isDarkMode
+                            ? theme.colors.placeholder
+                            : "#94A3B8",
+                        },
                       ]}
                       numberOfLines={1}
                     >
@@ -1539,12 +1580,22 @@ export default function PremiosV2Screen({ navigation }) {
                           <MaterialIcons
                             name="timer"
                             size={12}
-                            color={countdownText === "Cerrado" ? "#DC2626" : "#B45309"}
+                            color={
+                              countdownText === "Cerrado"
+                                ? theme.isDarkMode
+                                  ? "#F87171"
+                                  : "#DC2626"
+                                : theme.isDarkMode
+                                  ? "#FBBF24"
+                                  : "#B45309"
+                            }
                           />
                           <Text
                             style={[
                               styles.summaryTimerText,
-                              countdownText === "Cerrado" && { color: "#DC2626" },
+                              countdownText === "Cerrado" && {
+                                color: theme.isDarkMode ? "#F87171" : "#DC2626",
+                              },
                             ]}
                             numberOfLines={1}
                           >
@@ -1556,7 +1607,15 @@ export default function PremiosV2Screen({ navigation }) {
                   </View>
 
                   <View style={styles.summaryEditBadge}>
-                    <MaterialIcons name="edit" size={15} color="#475569" />
+                    <MaterialIcons
+                      name="edit"
+                      size={15}
+                      color={
+                        theme.isDarkMode
+                          ? theme.colors.textSecondary
+                          : "#475569"
+                      }
+                    />
                   </View>
                 </Pressable>
               ) : null}
@@ -1575,7 +1634,11 @@ export default function PremiosV2Screen({ navigation }) {
                           <Text
                             style={[
                               styles.selectorValue,
-                              !selectedSorteo?.name && { color: "#94A3B8" },
+                              !selectedSorteo?.name && {
+                                color: theme.isDarkMode
+                                  ? theme.colors.placeholder
+                                  : "#94A3B8",
+                              },
                             ]}
                             numberOfLines={1}
                           >
@@ -1585,7 +1648,9 @@ export default function PremiosV2Screen({ navigation }) {
                         <MaterialIcons
                           name="arrow-drop-down"
                           size={24}
-                          color="#64748B"
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
                         />
                       </Pressable>
 
@@ -1593,6 +1658,7 @@ export default function PremiosV2Screen({ navigation }) {
                         <View style={{ flex: 1 }}>
                           <DatePickerWeb
                             value={fecha}
+                            label="FECHA"
                             isDropdown={true}
                             onChange={(date) => {
                               if (date) {
@@ -1617,7 +1683,9 @@ export default function PremiosV2Screen({ navigation }) {
                             <MaterialIcons
                               name="calendar-today"
                               size={18}
-                              color="#64748B"
+                              color={
+                                theme.isDarkMode ? theme.colors.icon : "#64748B"
+                              }
                             />
                           </Pressable>
 
@@ -1651,7 +1719,9 @@ export default function PremiosV2Screen({ navigation }) {
                                 style={[
                                   styles.selectorValue,
                                   !(activeDraw || activeSelectedDraw) && {
-                                    color: "#94A3B8",
+                                    color: theme.isDarkMode
+                                      ? theme.colors.placeholder
+                                      : "#94A3B8",
                                   },
                                   { flexShrink: 1 },
                                 ]}
@@ -1672,7 +1742,9 @@ export default function PremiosV2Screen({ navigation }) {
                                   <MaterialIcons
                                     name="timer"
                                     size={11}
-                                    color="#B45309"
+                                    color={
+                                      theme.isDarkMode ? "#FBBF24" : "#B45309"
+                                    }
                                   />
                                   <Text style={styles.countdownBadgeText}>
                                     {countdownText}
@@ -1684,7 +1756,9 @@ export default function PremiosV2Screen({ navigation }) {
                           <MaterialIcons
                             name="arrow-drop-down"
                             size={24}
-                            color="#64748B"
+                            color={
+                              theme.isDarkMode ? theme.colors.icon : "#64748B"
+                            }
                           />
                         </Pressable>
                       </View>
@@ -1698,7 +1772,13 @@ export default function PremiosV2Screen({ navigation }) {
                         activeOpacity={0.7}
                       >
                         <Text style={styles.collapseButtonText}>Listo</Text>
-                        <MaterialIcons name="expand-less" size={18} color="#64748B" />
+                        <MaterialIcons
+                          name="expand-less"
+                          size={18}
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
+                        />
                       </TouchableOpacity>
                     )}
                   </>
@@ -1713,7 +1793,9 @@ export default function PremiosV2Screen({ navigation }) {
                     <TextInput
                       ref={searchInputRef}
                       placeholder="Buscar por # código o número..."
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={
+                        theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                      }
                       showSoftInputOnFocus={false}
                       inputMode="none"
                       style={[
@@ -1777,7 +1859,13 @@ export default function PremiosV2Screen({ navigation }) {
                           searchInputRef.current?.focus();
                         }}
                       >
-                        <MaterialIcons name="close" size={18} color="#64748B" />
+                        <MaterialIcons
+                          name="close"
+                          size={18}
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
+                        />
                       </TouchableOpacity>
                     )}
                   </View>
@@ -1810,7 +1898,11 @@ export default function PremiosV2Screen({ navigation }) {
                   <TouchableOpacity
                     style={[
                       styles.bolitaButton,
-                      { borderColor: theme.primary || "#2563EB" },
+                      {
+                        borderColor: theme.isDarkMode
+                          ? theme.colors.borderStrong
+                          : theme.primary || "#2563EB",
+                      },
                     ]}
                     onPress={handleOpenScanner}
                     activeOpacity={0.8}
@@ -1818,7 +1910,11 @@ export default function PremiosV2Screen({ navigation }) {
                     <MaterialIcons
                       name="qr-code-scanner"
                       size={20}
-                      color={theme.primary || "#2563EB"}
+                      color={
+                        theme.isDarkMode
+                          ? theme.accentText
+                          : theme.primary || "#2563EB"
+                      }
                     />
                   </TouchableOpacity>
 
@@ -1828,9 +1924,15 @@ export default function PremiosV2Screen({ navigation }) {
                         styles.bolitaButton,
                         isKeypadVisible &&
                           activeFieldId === "premios_search" && {
-                            backgroundColor: "#E2E8F0",
+                            backgroundColor: theme.isDarkMode
+                              ? theme.colors.surfaceMuted
+                              : "#E2E8F0",
                           },
-                        { borderColor: theme.primary || "#2563EB" },
+                        {
+                          borderColor: theme.isDarkMode
+                            ? theme.colors.borderStrong
+                            : theme.primary || "#2563EB",
+                        },
                       ]}
                       onPress={() =>
                         toggleKeypad({
@@ -1849,7 +1951,11 @@ export default function PremiosV2Screen({ navigation }) {
                       <MaterialIcons
                         name="keyboard"
                         size={20}
-                        color={theme.primary || "#2563EB"}
+                        color={
+                          theme.isDarkMode
+                            ? theme.accentText
+                            : theme.primary || "#2563EB"
+                        }
                       />
                     </TouchableOpacity>
                   )}
@@ -1876,7 +1982,9 @@ export default function PremiosV2Screen({ navigation }) {
                       <Text
                         style={[
                           styles.summaryValueDark,
-                          totals.paid > 0 && { color: "#16A34A" },
+                          totals.paid > 0 && {
+                            color: theme.isDarkMode ? "#4ADE80" : "#16A34A",
+                          },
                         ]}
                       >
                         ₡{totals.paid.toLocaleString()}
@@ -1897,7 +2005,9 @@ export default function PremiosV2Screen({ navigation }) {
                       <Text
                         style={[
                           styles.summaryValueDark,
-                          totals.pending > 0 && { color: "#DC2626" },
+                          totals.pending > 0 && {
+                            color: theme.isDarkMode ? "#F87171" : "#DC2626",
+                          },
                         ]}
                       >
                         ₡{totals.pending.toLocaleString()}
@@ -1908,7 +2018,7 @@ export default function PremiosV2Screen({ navigation }) {
                       <Text
                         style={[
                           styles.summaryValueDark,
-                          { color: theme.primary },
+                          { color: theme.accentText },
                         ]}
                       >
                         {totals.count}
@@ -1936,7 +2046,14 @@ export default function PremiosV2Screen({ navigation }) {
 
                 {resultSummaryText ? (
                   <View style={styles.metaRightGroup}>
-                    <View style={styles.winningNumTag}>
+                    <View
+                      style={[
+                        styles.winningNumTag,
+                        theme.isDarkMode && {
+                          borderColor: theme.colors.borderStrong,
+                        },
+                      ]}
+                    >
                       <Text style={styles.winningNumTagText}>
                         {resultSummaryText}
                       </Text>
@@ -1967,7 +2084,15 @@ export default function PremiosV2Screen({ navigation }) {
                     <MaterialIcons
                       name="pending-actions"
                       size={15}
-                      color={activeTab === "PENDIENTES" ? "#DC2626" : "#64748B"}
+                      color={
+                        activeTab === "PENDIENTES"
+                          ? theme.isDarkMode
+                            ? "#F87171"
+                            : "#DC2626"
+                          : theme.isDarkMode
+                            ? theme.colors.icon
+                            : "#64748B"
+                      }
                     />
                     <Text
                       style={[
@@ -1982,8 +2107,12 @@ export default function PremiosV2Screen({ navigation }) {
                     style={[
                       styles.tabAmountText,
                       activeTab === "PENDIENTES"
-                        ? { color: "#DC2626" }
-                        : { color: "#64748B" },
+                        ? { color: theme.isDarkMode ? "#F87171" : "#DC2626" }
+                        : {
+                            color: theme.isDarkMode
+                              ? theme.colors.textSecondary
+                              : "#64748B",
+                          },
                     ]}
                   >
                     ₡{totals.pending.toLocaleString()}
@@ -2002,7 +2131,15 @@ export default function PremiosV2Screen({ navigation }) {
                     <MaterialIcons
                       name="check-circle-outline"
                       size={15}
-                      color={activeTab === "PAGADOS" ? "#16A34A" : "#64748B"}
+                      color={
+                        activeTab === "PAGADOS"
+                          ? theme.isDarkMode
+                            ? "#4ADE80"
+                            : "#16A34A"
+                          : theme.isDarkMode
+                            ? theme.colors.icon
+                            : "#64748B"
+                      }
                     />
                     <Text
                       style={[
@@ -2017,8 +2154,12 @@ export default function PremiosV2Screen({ navigation }) {
                     style={[
                       styles.tabAmountText,
                       activeTab === "PAGADOS"
-                        ? { color: "#16A34A" }
-                        : { color: "#64748B" },
+                        ? { color: theme.isDarkMode ? "#4ADE80" : "#16A34A" }
+                        : {
+                            color: theme.isDarkMode
+                              ? theme.colors.textSecondary
+                              : "#64748B",
+                          },
                     ]}
                   >
                     ₡{totals.paid.toLocaleString()}
@@ -2051,7 +2192,9 @@ export default function PremiosV2Screen({ navigation }) {
                           : "check-circle"
                       }
                       size={40}
-                      color="#CBD5E1"
+                      color={
+                        theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"
+                      }
                     />
                     <Text style={styles.emptyTableTitle}>
                       {searchQuery.trim()
@@ -2185,8 +2328,16 @@ export default function PremiosV2Screen({ navigation }) {
             <View style={styles.scannerCard}>
               <View style={styles.scannerHeader}>
                 <Text style={styles.scannerTitle}>Escanear Código de Tiquete</Text>
-                <TouchableOpacity onPress={() => setScannerVisible(false)}>
-                  <MaterialIcons name="close" size={22} color="#0F172A" />
+                <TouchableOpacity
+                  onPress={() => setScannerVisible(false)}
+                  style={styles.scannerCloseButton}
+                  activeOpacity={0.7}
+                >
+                  <MaterialIcons
+                    name="close"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                 </TouchableOpacity>
               </View>
               <View style={styles.cameraContainer}>
@@ -2238,7 +2389,9 @@ export default function PremiosV2Screen({ navigation }) {
               <ScrollView
                 style={{
                   width: "100%",
-                  backgroundColor: "white",
+                  backgroundColor: theme.isDarkMode
+                    ? theme.colors.background
+                    : "white",
                 }}
                 contentContainerStyle={{
                   alignItems: "center",
@@ -2421,7 +2574,7 @@ export default function PremiosV2Screen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   handleBar: {
     width: 38,
     height: 4,
@@ -3585,7 +3738,7 @@ const styles = StyleSheet.create({
   // Modal Escáner
   scannerModalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.7)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
     alignItems: "center",
     justifyContent: "center",
     padding: 20,
@@ -3608,6 +3761,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "800",
     color: "#0F172A",
+  },
+  scannerCloseButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+    justifyContent: "center",
+    alignItems: "center",
   },
   cameraContainer: {
     width: "100%",

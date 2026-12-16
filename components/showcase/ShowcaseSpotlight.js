@@ -13,6 +13,7 @@ import {
   Modal,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useThemedStyles } from "../../context/ThemeContext";
 
 let ReactDOM = null;
 if (Platform.OS === "web") {
@@ -66,6 +67,7 @@ export default function ShowcaseSpotlight({
   padding = 6,
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const styles = useThemedStyles(baseStyles);
 
   const [containerLayout, setContainerLayout] = useState({
     width: windowWidth,
@@ -284,10 +286,22 @@ export default function ShowcaseSpotlight({
   const sRight = sX + sW;
   const sBottom = sY + sH;
 
+  const isDarkMode = Boolean(theme?.isDarkMode);
   const isThemeBlack = theme?.key === "negro" || theme?.primary === "#121212";
-  const spotlightColor = isThemeBlack ? "#121212" : theme?.primary || "#1B8755";
-  const accentColor = isThemeBlack ? "#121212" : theme?.primary || "#1B8755";
-  const overlayColor = "rgba(15, 23, 42, 0.78)";
+  const spotlightColor = isDarkMode
+    ? "#A1A1AA"
+    : isThemeBlack
+      ? "#121212"
+      : theme?.primary || "#1B8755";
+  const accentColor = isDarkMode
+    ? "#E4E4E7"
+    : isThemeBlack
+      ? "#121212"
+      : theme?.primary || "#1B8755";
+  const primaryBtnBg = isDarkMode ? "#2B2B34" : accentColor;
+  const overlayColor = isDarkMode
+    ? "rgba(0, 0, 0, 0.8)"
+    : "rgba(15, 23, 42, 0.78)";
 
   const targetCenterX = sX + sW / 2;
   const isWideContainer = effectiveContainerWidth > 340;
@@ -514,12 +528,16 @@ export default function ShowcaseSpotlight({
                   style={[
                     styles.badge,
                     {
-                      backgroundColor: isThemeBlack
-                        ? "rgba(18, 18, 18, 0.08)"
-                        : accentColor + "18",
-                      borderColor: isThemeBlack
-                        ? "rgba(18, 18, 18, 0.25)"
-                        : accentColor + "40",
+                      backgroundColor: isDarkMode
+                        ? "rgba(255, 255, 255, 0.08)"
+                        : isThemeBlack
+                          ? "rgba(18, 18, 18, 0.08)"
+                          : accentColor + "18",
+                      borderColor: isDarkMode
+                        ? "rgba(255, 255, 255, 0.2)"
+                        : isThemeBlack
+                          ? "rgba(18, 18, 18, 0.25)"
+                          : accentColor + "40",
                     },
                   ]}
                 >
@@ -547,7 +565,11 @@ export default function ShowcaseSpotlight({
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={18} color="#64748b" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={isDarkMode ? "#A1A1AA" : "#64748b"}
+                />
               </TouchableOpacity>
             </View>
 
@@ -578,7 +600,7 @@ export default function ShowcaseSpotlight({
               )}
 
               <TouchableOpacity
-                style={[styles.primaryButton, { backgroundColor: accentColor }]}
+                style={[styles.primaryButton, { backgroundColor: primaryBtnBg }]}
                 onPress={onPrimaryAction}
                 activeOpacity={0.8}
               >
@@ -624,7 +646,7 @@ export default function ShowcaseSpotlight({
   return content;
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlayContainer: {
     zIndex: 99999,
     elevation: 99999,

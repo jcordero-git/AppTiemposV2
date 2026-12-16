@@ -16,7 +16,7 @@ import {
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { WebView } from "react-native-webview";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 
 /**
  * PrintTicketV2Modal: Modal para previsualización e impresión de tiquetes V2.
@@ -42,8 +42,10 @@ export default function PrintTicketV2Modal({
   children,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -134,7 +136,11 @@ export default function PrintTicketV2Modal({
       }}
     >
       <ScrollView
-        style={{ width: "100%", backgroundColor: "white" }}
+        style={{
+          width: "100%",
+          backgroundColor: theme.isDarkMode ? theme.colors.surfaceSubtle : "white",
+          borderRadius: theme.isDarkMode ? 8 : 0,
+        }}
         contentContainerStyle={{ alignItems: "center", paddingVertical: 8 }}
       >
         <View
@@ -142,6 +148,7 @@ export default function PrintTicketV2Modal({
           collapsable={false}
           style={{
             width: 225,
+            backgroundColor: "#FFFFFF",
             borderWidth: 1,
             borderColor: "#ccc",
             overflow: "hidden",
@@ -237,6 +244,10 @@ export default function PrintTicketV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -257,25 +268,49 @@ export default function PrintTicketV2Modal({
         >
           <Dialog.Content>
             <View style={styles.webHeaderRow}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: iconBgColor,
-                    width: 34,
-                    height: 34,
-                    borderRadius: 17,
-                  },
-                ]}
-              >
-                <MaterialIcons name="receipt" size={20} color={primaryColor} />
-              </View>
-              <Text style={styles.webTitle}>{title}</Text>
-              {paperSize ? (
-                <View style={styles.paperBadge}>
-                  <Text style={styles.paperBadgeText}>{paperSize} mm</Text>
+              <View style={[styles.headerLeft, { flex: 1, marginRight: 8 }]}>
+                <View
+                  style={[
+                    styles.iconCircle,
+                    { backgroundColor: iconBgColor },
+                  ]}
+                >
+                  <MaterialIcons name="receipt" size={20} color={accentColor} />
                 </View>
-              ) : null}
+                <Text style={styles.webTitle}>{title}</Text>
+                {paperSize ? (
+                  <View
+                    style={[
+                      styles.paperBadge,
+                      theme.isDarkMode && {
+                        backgroundColor: theme.colors.surfaceSubtle,
+                        borderColor: theme.colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.paperBadgeText,
+                        theme.isDarkMode && { color: theme.colors.textSecondary },
+                      ]}
+                    >
+                      {paperSize} mm
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
+              </TouchableOpacity>
             </View>
 
             <View style={{ maxHeight: contentMaxH, overflow: "hidden" }}>
@@ -287,41 +322,36 @@ export default function PrintTicketV2Modal({
             </View>
           </Dialog.Content>
 
-          <Dialog.Actions>
-            <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-            {onShare && (
-              <Button
-                mode="contained"
-                buttonColor="#16A34A"
-                textColor="#FFFFFF"
-                icon="share"
-                style={{ borderRadius: 8, marginBottom: 10, marginLeft: 8 }}
-                onPress={onShare}
-                loading={loadingShare}
-                disabled={loadingShare}
-              >
-                COMPARTIR
-              </Button>
-            )}
-            {onPrint && (
-              <Button
-                mode="contained"
-                buttonColor="#0F172A"
-                textColor="#FFFFFF"
-                icon="printer"
-                style={{ borderRadius: 8, marginBottom: 10, marginLeft: 8 }}
-                onPress={onPrint}
-              >
-                IMPRIMIR
-              </Button>
-            )}
-          </Dialog.Actions>
+          {(onShare || onPrint) && (
+            <Dialog.Actions>
+              {onShare && (
+                <Button
+                  mode="contained"
+                  buttonColor="#16A34A"
+                  textColor="#FFFFFF"
+                  icon="share"
+                  style={{ borderRadius: 8, marginBottom: 10 }}
+                  onPress={onShare}
+                  loading={loadingShare}
+                  disabled={loadingShare}
+                >
+                  COMPARTIR
+                </Button>
+              )}
+              {onPrint && (
+                <Button
+                  mode="contained"
+                  buttonColor={theme.isDarkMode ? "#2B2B34" : "#0F172A"}
+                  textColor="#FFFFFF"
+                  icon="printer"
+                  style={{ borderRadius: 8, marginBottom: 10, marginLeft: onShare ? 8 : 0 }}
+                  onPress={onPrint}
+                >
+                  IMPRIMIR
+                </Button>
+              )}
+            </Dialog.Actions>
+          )}
         </Dialog>
       </Modal>
     );
@@ -358,12 +388,27 @@ export default function PrintTicketV2Modal({
               <View
                 style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
               >
-                <MaterialIcons name="receipt" size={19} color={primaryColor} />
+                <MaterialIcons name="receipt" size={19} color={accentColor} />
               </View>
               <Text style={styles.mobileTitle}>{title}</Text>
               {paperSize ? (
-                <View style={styles.paperBadge}>
-                  <Text style={styles.paperBadgeText}>{paperSize} mm</Text>
+                <View
+                  style={[
+                    styles.paperBadge,
+                    theme.isDarkMode && {
+                      backgroundColor: theme.colors.surfaceSubtle,
+                      borderColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.paperBadgeText,
+                      theme.isDarkMode && { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {paperSize} mm
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -373,7 +418,11 @@ export default function PrintTicketV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -414,7 +463,12 @@ export default function PrintTicketV2Modal({
 
               {onPrint && (
                 <TouchableOpacity
-                  style={[styles.actionBtnSolid, { backgroundColor: "#0F172A" }]}
+                  style={[
+                    styles.actionBtnSolid,
+                    {
+                      backgroundColor: theme.isDarkMode ? "#2B2B34" : "#0F172A",
+                    },
+                  ]}
                   onPress={onPrint}
                   activeOpacity={0.8}
                 >
@@ -435,7 +489,7 @@ export default function PrintTicketV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   // --- Estilos Web ---
   dialogWebBase: {
     backgroundColor: "white",
@@ -446,6 +500,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 10,
     marginBottom: 12,
   },
@@ -560,7 +615,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#F1F5F9",
     justifyContent: "center",
     alignItems: "center",
   },

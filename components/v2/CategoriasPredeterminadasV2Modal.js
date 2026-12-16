@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { useAuth } from "../../context/AuthContext";
 import { useKeypad, KeypadModalDock } from "../../context/KeypadContext";
@@ -111,9 +111,11 @@ export default function CategoriasPredeterminadasV2Modal({
   onSelectGalloFromTour,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { showSnackbar } = useSnackbar();
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -818,8 +820,12 @@ export default function CategoriasPredeterminadasV2Modal({
           style={[
             styles.dropdownTrigger,
             {
-              backgroundColor: `${primaryColor}14`,
-              borderColor: primaryColor,
+              backgroundColor: theme.isDarkMode
+                ? theme.accentTint
+                : `${primaryColor}14`,
+              borderColor: theme.isDarkMode
+                ? theme.colors.borderStrong
+                : primaryColor,
             },
           ]}
         >
@@ -827,7 +833,7 @@ export default function CategoriasPredeterminadasV2Modal({
             <Text
               style={[
                 styles.catChipTitle,
-                { color: primaryColor, fontWeight: "800" },
+                { color: accentColor, fontWeight: "800" },
               ]}
               numberOfLines={1}
             >
@@ -848,7 +854,7 @@ export default function CategoriasPredeterminadasV2Modal({
               <MaterialIcons
                 name="keyboard-arrow-down"
                 size={24}
-                color={primaryColor}
+                color={accentColor}
               />
             </Animated.View>
           )}
@@ -884,8 +890,12 @@ export default function CategoriasPredeterminadasV2Modal({
                     style={[
                       styles.catChip,
                       isSelected && {
-                        backgroundColor: `${primaryColor}14`,
-                        borderColor: primaryColor,
+                        backgroundColor: theme.isDarkMode
+                          ? theme.accentTint
+                          : `${primaryColor}14`,
+                        borderColor: theme.isDarkMode
+                          ? theme.colors.borderStrong
+                          : primaryColor,
                       },
                     ]}
                   >
@@ -894,7 +904,7 @@ export default function CategoriasPredeterminadasV2Modal({
                         style={[
                           styles.catChipTitle,
                           isSelected && {
-                            color: primaryColor,
+                            color: accentColor,
                             fontWeight: "800",
                           },
                         ]}
@@ -911,7 +921,11 @@ export default function CategoriasPredeterminadasV2Modal({
                       <View
                         style={[
                           styles.checkCircle,
-                          { backgroundColor: primaryColor },
+                          {
+                            backgroundColor: theme.isDarkMode
+                              ? "#3A3A46"
+                              : primaryColor,
+                          },
                         ]}
                       >
                         <MaterialIcons name="check" size={14} color="#FFFFFF" />
@@ -956,7 +970,9 @@ export default function CategoriasPredeterminadasV2Modal({
                     styles.smallPill,
                     active && {
                       backgroundColor: primaryColor,
-                      borderColor: primaryColor,
+                      borderColor: theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor,
                     },
                   ]}
                 >
@@ -987,7 +1003,7 @@ export default function CategoriasPredeterminadasV2Modal({
               <TextInput
                 ref={catMontoInputRef}
                 placeholder={`Ej. ${limits.minBet || 100}`}
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
                 showSoftInputOnFocus={false}
                 inputMode="none"
                 value={monto}
@@ -1024,7 +1040,11 @@ export default function CategoriasPredeterminadasV2Modal({
                   }}
                   style={styles.clearButton}
                 >
-                  <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+                  <MaterialIcons
+                    name="cancel"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+                  />
                 </TouchableOpacity>
               )}
               {isWeb && (
@@ -1055,8 +1075,10 @@ export default function CategoriasPredeterminadasV2Modal({
                     size={18}
                     color={
                       isKeypadVisible && activeFieldId === "cat_monto"
-                        ? primaryColor
-                        : "#64748B"
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -1075,7 +1097,15 @@ export default function CategoriasPredeterminadasV2Modal({
               <MaterialIcons
                 name="local-fire-department"
                 size={18}
-                color={revEnabled ? "#DC2626" : "#94A3B8"}
+                color={
+                  revEnabled
+                    ? theme.isDarkMode
+                      ? "#F87171"
+                      : "#DC2626"
+                    : theme.isDarkMode
+                      ? theme.colors.textMuted
+                      : "#94A3B8"
+                }
               />
               <Text style={styles.reventarTitle}>Incluir Reventados</Text>
             </View>
@@ -1085,7 +1115,10 @@ export default function CategoriasPredeterminadasV2Modal({
                 setRevEnabled(v);
                 if (v && !montoRev && monto) setMontoRev(monto);
               }}
-              trackColor={{ false: "#CBD5E1", true: primaryColor }}
+              trackColor={{
+                false: theme.isDarkMode ? "#383844" : "#CBD5E1",
+                true: theme.isDarkMode ? "#4B4B5C" : primaryColor,
+              }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -1093,7 +1126,7 @@ export default function CategoriasPredeterminadasV2Modal({
             <View style={[styles.inputContainer, { marginTop: 8 }]}>
               <TextInput
                 placeholder="Monto Reventados (₡)"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
                 showSoftInputOnFocus={false}
                 inputMode="none"
                 value={montoRev}
@@ -1149,8 +1182,10 @@ export default function CategoriasPredeterminadasV2Modal({
                     size={18}
                     color={
                       isKeypadVisible && activeFieldId === "cat_montoRev"
-                        ? primaryColor
-                        : "#64748B"
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -1171,7 +1206,7 @@ export default function CategoriasPredeterminadasV2Modal({
           <View style={styles.inputContainer}>
             <TextInput
               placeholder={gameType === "MONAZOS" ? "Ej. 25" : "0 - 9"}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
               showSoftInputOnFocus={false}
               inputMode="none"
               value={terminanEn}
@@ -1252,7 +1287,7 @@ export default function CategoriasPredeterminadasV2Modal({
           <View style={styles.inputContainer}>
             <TextInput
               placeholder={gameType === "MONAZOS" ? "Ej. 72" : "0 - 9"}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
               showSoftInputOnFocus={false}
               inputMode="none"
               value={inicianCon}
@@ -1330,7 +1365,7 @@ export default function CategoriasPredeterminadasV2Modal({
             <View style={[styles.inputContainer, { flex: 1 }]}>
               <TextInput
                 placeholder="Desde (00)"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
                 showSoftInputOnFocus={false}
                 inputMode="none"
                 value={rangoDesde}
@@ -1385,8 +1420,10 @@ export default function CategoriasPredeterminadasV2Modal({
                     size={16}
                     color={
                       isKeypadVisible && activeFieldId === "cat_rangoDesde"
-                        ? primaryColor
-                        : "#64748B"
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -1395,13 +1432,13 @@ export default function CategoriasPredeterminadasV2Modal({
             <MaterialIcons
               name="arrow-forward"
               size={18}
-              color="#94A3B8"
+              color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
               style={{ marginHorizontal: 8 }}
             />
             <View style={[styles.inputContainer, { flex: 1 }]}>
               <TextInput
                 placeholder="Hasta (99)"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
                 showSoftInputOnFocus={false}
                 inputMode="none"
                 value={rangoHasta}
@@ -1456,8 +1493,10 @@ export default function CategoriasPredeterminadasV2Modal({
                     size={16}
                     color={
                       isKeypadVisible && activeFieldId === "cat_rangoHasta"
-                        ? primaryColor
-                        : "#64748B"
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -1485,14 +1524,22 @@ export default function CategoriasPredeterminadasV2Modal({
                     styles.countPill,
                     active && {
                       backgroundColor: primaryColor,
-                      borderColor: primaryColor,
+                      borderColor: theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor,
                     },
                   ]}
                 >
                   <MaterialIcons
                     name="casino"
                     size={15}
-                    color={active ? "#FFFFFF" : "#64748B"}
+                    color={
+                      active
+                        ? "#FFFFFF"
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
+                    }
                   />
                   <Text
                     style={[
@@ -1516,14 +1563,23 @@ export default function CategoriasPredeterminadasV2Modal({
                   <MaterialIcons
                     name="stars"
                     size={18}
-                    color={lottoRevancha ? primaryColor : "#94A3B8"}
+                    color={
+                      lottoRevancha
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.textMuted
+                          : "#94A3B8"
+                    }
                   />
                   <Text style={styles.reventarTitle}>Incluir +Revancha</Text>
                 </View>
                 <Switch
                   value={lottoRevancha}
                   onValueChange={setLottoRevancha}
-                  trackColor={{ false: "#CBD5E1", true: primaryColor }}
+                  trackColor={{
+                    false: theme.isDarkMode ? "#383844" : "#CBD5E1",
+                    true: theme.isDarkMode ? "#4B4B5C" : primaryColor,
+                  }}
                   thumbColor="#FFFFFF"
                 />
               </View>
@@ -1570,8 +1626,10 @@ export default function CategoriasPredeterminadasV2Modal({
                   size={16}
                   color={
                     isKeypadVisible && activeFieldId === "cat_freeText"
-                      ? primaryColor
-                      : "#64748B"
+                      ? accentColor
+                      : theme.isDarkMode
+                        ? theme.colors.icon
+                        : "#64748B"
                   }
                 />
                 <Text
@@ -1580,8 +1638,10 @@ export default function CategoriasPredeterminadasV2Modal({
                     fontWeight: "700",
                     color:
                       isKeypadVisible && activeFieldId === "cat_freeText"
-                        ? primaryColor
-                        : "#64748B",
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B",
                   }}
                 >
                   Teclado
@@ -1592,12 +1652,12 @@ export default function CategoriasPredeterminadasV2Modal({
           <View
             style={[
               styles.textAreaContainer,
-              isTextoFocused && { borderColor: primaryColor },
+              isTextoFocused && { borderColor: accentColor },
             ]}
           >
             <TextInput
               placeholder="Pega aquí el mensaje con números y montos..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
               showSoftInputOnFocus={false}
               inputMode="none"
               value={freeText}
@@ -1645,6 +1705,10 @@ export default function CategoriasPredeterminadasV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -1665,12 +1729,27 @@ export default function CategoriasPredeterminadasV2Modal({
         >
           <Dialog.Content style={{ paddingBottom: 4 }}>
             <View style={styles.webHeaderRow}>
-              <View
-                style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
-              >
-                <MaterialIcons name="bolt" size={22} color={primaryColor} />
+              <View style={styles.headerLeft}>
+                <View
+                  style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
+                >
+                  <MaterialIcons name="bolt" size={22} color={accentColor} />
+                </View>
+                <Text style={styles.webTitle}>JUGADAS RÁPIDAS</Text>
               </View>
-              <Text style={styles.webTitle}>JUGADAS RÁPIDAS</Text>
+
+              <TouchableOpacity
+                onPress={handleClose}
+                style={[styles.closeButton, loading && { opacity: 0.5 }]}
+                activeOpacity={0.7}
+                disabled={loading}
+              >
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
+              </TouchableOpacity>
             </View>
 
             {renderBodyContent()}
@@ -1678,18 +1757,10 @@ export default function CategoriasPredeterminadasV2Modal({
 
           <Dialog.Actions>
             <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              onPress={onClose}
-              disabled={loading}
-            >
-              CERRAR
-            </Button>
-            <Button
               mode="contained"
-              buttonColor="#0F172A"
+              buttonColor={theme.isDarkMode ? "#2B2B34" : "#0F172A"}
               textColor="#FFFFFF"
-              style={{ borderRadius: 8, marginBottom: 10, marginLeft: 8 }}
+              style={{ borderRadius: 8, marginBottom: 10 }}
               onPress={handleConfirm}
               loading={loading}
               disabled={loading}
@@ -1731,7 +1802,7 @@ export default function CategoriasPredeterminadasV2Modal({
               <View
                 style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
               >
-                <MaterialIcons name="bolt" size={19} color={primaryColor} />
+                <MaterialIcons name="bolt" size={19} color={accentColor} />
               </View>
               <Text style={styles.mobileTitle}>JUGADAS RÁPIDAS</Text>
             </View>
@@ -1742,7 +1813,11 @@ export default function CategoriasPredeterminadasV2Modal({
               activeOpacity={0.7}
               disabled={loading}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -1754,7 +1829,7 @@ export default function CategoriasPredeterminadasV2Modal({
             <TouchableOpacity
               style={[
                 styles.confirmActionButton,
-                { backgroundColor: "#0F172A" },
+                { backgroundColor: theme.isDarkMode ? "#2B2B34" : "#0F172A" },
                 loading && { opacity: 0.7 },
               ]}
               onPress={handleConfirm}
@@ -1790,7 +1865,7 @@ export default function CategoriasPredeterminadasV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -1805,6 +1880,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
     marginBottom: 12,
   },

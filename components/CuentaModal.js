@@ -19,16 +19,23 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme, THEMES } from "../context/ThemeContext";
 
 const THEME_ORDER = [
+  // Claros (fila superior)
+  "menta",
+  "rojo",
+  "rosa",
+  "pizarra",
+  // Oscuros (filas inferiores)
   "azul",
   "teal",
   "morado",
   "vino",
-  "rosa",
-  "naranja",
-  "azulclaro",
-  "menta",
+  "bosque",
+  "ambar",
   "negro",
+  "dark",
 ];
+
+const THEMES_PER_ROW = 4;
 
 export default function CuentaModal({
   visible,
@@ -164,6 +171,69 @@ export default function CuentaModal({
     return (indexA === -1 ? 99 : indexA) - (indexB === -1 ? 99 : indexB);
   });
 
+  const themeRows = [];
+  for (let i = 0; i < sortedThemes.length; i += THEMES_PER_ROW) {
+    themeRows.push(sortedThemes.slice(i, i + THEMES_PER_ROW));
+  }
+
+  const isDark = Boolean(theme?.isDarkMode);
+  const c = theme?.colors || {};
+
+  const renderThemeGrid = () => (
+    <View style={styles.themeGrid}>
+      {themeRows.map((row, rowIndex) => (
+        <View key={`theme-row-${rowIndex}`} style={styles.themeRow}>
+          {row.map((t) => {
+            const isSelected = theme.key === t.key;
+            const ringColor =
+              isDark && (t.key === "negro" || t.key === "dark")
+                ? "#E4E4E7"
+                : t.key === "negro"
+                  ? "#121212"
+                  : t.primary;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                accessibilityRole="button"
+                accessibilityLabel={`Tema ${t.name}`}
+                onPress={() => {
+                  setTheme(t.key);
+                  if (Platform.OS === "android") {
+                    StatusBar.setBackgroundColor(t.primary, false);
+                    StatusBar.setBarStyle("light-content", false);
+                  }
+                }}
+                activeOpacity={0.8}
+                style={[
+                  styles.themeCircleOuter,
+                  { backgroundColor: t.secondary },
+                  isSelected
+                    ? { borderColor: ringColor, borderWidth: 3 }
+                    : {
+                        borderColor: isDark
+                          ? "rgba(255, 255, 255, 0.16)"
+                          : "rgba(0, 0, 0, 0.08)",
+                        borderWidth: 1,
+                      },
+                ]}
+              >
+                {/* Círculo interior: Color primario */}
+                <View
+                  style={[
+                    styles.themeCircleInner,
+                    { backgroundColor: t.primary },
+                    (t.key === "negro" || t.key === "dark") &&
+                      styles.themeCircleInnerNegro,
+                  ]}
+                />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+
   // --- RENDER PANTALLAS GRANDES / WEB / TABLET (Top Right, igual a FreePlaysV2Modal) ---
   if (isWeb) {
     if (!visible) return null;
@@ -182,6 +252,11 @@ export default function CuentaModal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            isDark && {
+              backgroundColor: c.surface,
+              borderWidth: 1,
+              borderColor: c.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -194,7 +269,7 @@ export default function CuentaModal({
               elevation: 6,
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.3,
+              shadowOpacity: isDark ? 0.5 : 0.3,
               shadowRadius: 4,
               zIndex: 99999,
             },
@@ -208,30 +283,50 @@ export default function CuentaModal({
                   style={[
                     styles.iconCircle,
                     {
-                      backgroundColor: `${theme.primary}18`,
-                      width: 34,
-                      height: 34,
-                      borderRadius: 17,
+                      backgroundColor: isDark
+                        ? theme.accentTint
+                        : `${theme.primary}18`,
+                      width: 32,
+                      height: 32,
+                      borderRadius: 8,
+                      justifyContent: "center",
+                      alignItems: "center",
                     },
                   ]}
                 >
                   <MaterialIcons
                     name="person"
                     size={20}
-                    color={theme.primary}
+                    color={isDark ? c.text : theme.primary}
                   />
                 </View>
                 <View>
-                  <Text style={styles.title}>Cuenta</Text>
-                  <Text style={styles.subtitle}>{subtitle}</Text>
+                  <Text style={[styles.title, isDark && { color: c.text }]}>
+                    Cuenta
+                  </Text>
+                  <Text
+                    style={[
+                      styles.subtitle,
+                      isDark && { color: c.textSecondary },
+                    ]}
+                  >
+                    {subtitle}
+                  </Text>
                 </View>
               </View>
               <TouchableOpacity
                 onPress={onClose}
-                style={styles.closeButton}
+                style={[
+                  styles.closeButton,
+                  isDark && { backgroundColor: c.surfaceSubtle },
+                ]}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={18} color="#64748b" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={isDark ? c.icon : "#64748b"}
+                />
               </TouchableOpacity>
             </View>
 
@@ -243,63 +338,49 @@ export default function CuentaModal({
               style={{ maxHeight: scrollMaxH }}
             >
               {/* Separador */}
-              <View style={styles.divider} />
+              <View
+                style={[
+                  styles.divider,
+                  isDark && { backgroundColor: c.divider },
+                ]}
+              />
 
               {/* Sección de Tema */}
               <View style={styles.themeSection}>
                 <View style={styles.themeHeaderRow}>
-                  <Text style={styles.themeLabel}>Tema</Text>
-                  <Text style={styles.themeSelectedName}>{theme.name}</Text>
+                  <Text style={[styles.themeLabel, isDark && { color: c.text }]}>
+                    Tema
+                  </Text>
+                  <Text
+                    style={[
+                      styles.themeSelectedName,
+                      isDark && { color: c.textSecondary },
+                    ]}
+                  >
+                    {theme.name}
+                  </Text>
                 </View>
 
-                {/* Cuadrícula de círculos de tema */}
-                <View style={styles.themeGrid}>
-                  {sortedThemes.map((t) => {
-                    const isSelected = theme.key === t.key;
-                    const ringColor =
-                      t.key === "negro" ? "#121212" : t.primary;
-                    return (
-                      <TouchableOpacity
-                        key={t.key}
-                        onPress={() => {
-                          setTheme(t.key);
-                          if (Platform.OS === "android") {
-                            StatusBar.setBackgroundColor(t.primary, false);
-                            StatusBar.setBarStyle("light-content", false);
-                          }
-                        }}
-                        activeOpacity={0.8}
-                        style={[
-                          styles.themeCircleOuter,
-                          { backgroundColor: t.secondary },
-                          isSelected
-                            ? { borderColor: ringColor, borderWidth: 3 }
-                            : {
-                                borderColor: "rgba(0, 0, 0, 0.08)",
-                                borderWidth: 1,
-                              },
-                        ]}
-                      >
-                        {/* Círculo interior: Color primario */}
-                        <View
-                          style={[
-                            styles.themeCircleInner,
-                            { backgroundColor: t.primary },
-                            t.key === "negro" && styles.themeCircleInnerNegro,
-                          ]}
-                        />
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                {/* Cuadrícula centrada de círculos de tema */}
+                {renderThemeGrid()}
 
-                <Text style={styles.themeCaption}>
+                <Text
+                  style={[
+                    styles.themeCaption,
+                    isDark && { color: c.textMuted },
+                  ]}
+                >
                   Se guarda en tu usuario y aplica en todos tus dispositivos.
                 </Text>
               </View>
 
               {/* Separador */}
-              <View style={styles.divider} />
+              <View
+                style={[
+                  styles.divider,
+                  isDark && { backgroundColor: c.divider },
+                ]}
+              />
 
               {/* Botón Salir */}
               <TouchableOpacity
@@ -320,17 +401,6 @@ export default function CuentaModal({
               </TouchableOpacity>
             </ScrollView>
           </Dialog.Content>
-
-          <Dialog.Actions>
-            <Button
-              textColor="#EF4444"
-              style={{ borderRadius: 8, marginBottom: 4 }}
-              labelStyle={{ fontWeight: "700", fontSize: 13 }}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
         </Dialog>
       </Modal>
     );
@@ -356,6 +426,7 @@ export default function CuentaModal({
         <Animated.View
           style={[
             styles.backdrop,
+            isDark && { backgroundColor: c.backdrop },
             { opacity: backdropAnim },
           ]}
         >
@@ -366,6 +437,11 @@ export default function CuentaModal({
         <Animated.View
           style={[
             styles.modalCard,
+            isDark && {
+              backgroundColor: c.surface,
+              borderTopWidth: 1,
+              borderColor: c.border,
+            },
             isWeb ? styles.modalCardWeb : styles.modalCardMobile,
             {
               transform: isWeb ? [] : [{ translateY: slideAnim }],
@@ -374,22 +450,42 @@ export default function CuentaModal({
           ]}
         >
           {/* Indicador de arrastre en móvil */}
-          {!isWeb && <View style={styles.handleBar} />}
+          {!isWeb && (
+            <View
+              style={[
+                styles.handleBar,
+                isDark && { backgroundColor: c.borderStrong },
+              ]}
+            />
+          )}
 
           {/* Encabezado: Título y botón de cerrar */}
           <View style={styles.headerRow}>
-            <Text style={styles.title}>Cuenta</Text>
+            <Text style={[styles.title, isDark && { color: c.text }]}>
+              Cuenta
+            </Text>
             <TouchableOpacity
               onPress={handleClose}
-              style={styles.closeButton}
+              style={[
+                styles.closeButton,
+                isDark && { backgroundColor: c.surfaceSubtle },
+              ]}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748b" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={isDark ? c.icon : "#64748b"}
+              />
             </TouchableOpacity>
           </View>
 
           {/* Subtítulo: Nombre y versión */}
-          <Text style={styles.subtitle}>{subtitle}</Text>
+          <Text
+            style={[styles.subtitle, isDark && { color: c.textSecondary }]}
+          >
+            {subtitle}
+          </Text>
 
           {/* Contenido scrolleable para pantallas pequeñas */}
           <ScrollView
@@ -399,62 +495,40 @@ export default function CuentaModal({
             style={{ maxHeight: height * 0.7 }}
           >
             {/* Separador */}
-            <View style={styles.divider} />
+            <View
+              style={[styles.divider, isDark && { backgroundColor: c.divider }]}
+            />
 
             {/* Sección de Tema */}
             <View style={styles.themeSection}>
               <View style={styles.themeHeaderRow}>
-                <Text style={styles.themeLabel}>Tema</Text>
-                <Text style={styles.themeSelectedName}>{theme.name}</Text>
+                <Text style={[styles.themeLabel, isDark && { color: c.text }]}>
+                  Tema
+                </Text>
+                <Text
+                  style={[
+                    styles.themeSelectedName,
+                    isDark && { color: c.textSecondary },
+                  ]}
+                >
+                  {theme.name}
+                </Text>
               </View>
 
-              {/* Cuadrícula de círculos de tema */}
-              <View style={styles.themeGrid}>
-                {sortedThemes.map((t) => {
-                  const isSelected = theme.key === t.key;
-                  const ringColor = t.key === "negro" ? "#121212" : t.primary;
-                  return (
-                    <TouchableOpacity
-                      key={t.key}
-                      onPress={() => {
-                        setTheme(t.key);
-                        if (Platform.OS === "android") {
-                          StatusBar.setBackgroundColor(t.primary, false);
-                          StatusBar.setBarStyle("light-content", false);
-                        }
-                      }}
-                      activeOpacity={0.8}
-                      style={[
-                        styles.themeCircleOuter,
-                        { backgroundColor: t.secondary },
-                        isSelected
-                          ? { borderColor: ringColor, borderWidth: 3 }
-                          : {
-                            borderColor: "rgba(0, 0, 0, 0.08)",
-                            borderWidth: 1,
-                          },
-                      ]}
-                    >
-                      {/* Círculo interior: Color primario */}
-                      <View
-                        style={[
-                          styles.themeCircleInner,
-                          { backgroundColor: t.primary },
-                          t.key === "negro" && styles.themeCircleInnerNegro,
-                        ]}
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+              {/* Cuadrícula centrada de círculos de tema */}
+              {renderThemeGrid()}
 
-              <Text style={styles.themeCaption}>
+              <Text
+                style={[styles.themeCaption, isDark && { color: c.textMuted }]}
+              >
                 Se guarda en tu usuario y aplica en todos tus dispositivos.
               </Text>
             </View>
 
             {/* Separador */}
-            <View style={styles.divider} />
+            <View
+              style={[styles.divider, isDark && { backgroundColor: c.divider }]}
+            />
 
             {/* Botón Salir */}
             <TouchableOpacity
@@ -628,10 +702,18 @@ const styles = StyleSheet.create({
     color: "#64748b",
   },
   themeGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 12,
+    paddingVertical: 4,
     marginBottom: 8,
+  },
+  themeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
   },
   themeCircleOuter: {
     width: 44,

@@ -11,9 +11,9 @@ import {
   Animated,
   Easing,
 } from "react-native";
-import { Dialog, Button } from "react-native-paper";
+import { Dialog } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { formatDate } from "../../utils/datetimeUtils";
 
 export default function HistorialResumenV2Modal({
@@ -31,8 +31,10 @@ export default function HistorialResumenV2Modal({
   formatCurrency = (v) => `₡${Number(v || 0).toLocaleString("es-CR")}`,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -129,7 +131,12 @@ export default function HistorialResumenV2Modal({
         {Number(freePlayTotalFloat) > 0 && (
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>Jugadas Gratis Aplicadas:</Text>
-            <Text style={[styles.breakdownValue, { color: "#0D9488" }]}>
+            <Text
+              style={[
+                styles.breakdownValue,
+                { color: theme.isDarkMode ? "#2DD4BF" : "#0D9488" },
+              ]}
+            >
               {formatCurrency(freePlayTotalFloat)}
             </Text>
           </View>
@@ -137,14 +144,19 @@ export default function HistorialResumenV2Modal({
 
         <View style={styles.breakdownRow}>
           <Text style={styles.breakdownLabel}>Comisión Generada:</Text>
-          <Text style={[styles.breakdownValue, { color: primaryColor }]}>
+          <Text style={[styles.breakdownValue, { color: accentColor }]}>
             {formatCurrency(comisionTotalFloat)}
           </Text>
         </View>
 
         <View style={styles.breakdownRow}>
           <Text style={styles.breakdownLabel}>Premios del Periodo:</Text>
-          <Text style={[styles.breakdownValue, { color: "#EA580C" }]}>
+          <Text
+            style={[
+              styles.breakdownValue,
+              { color: theme.isDarkMode ? "#FB923C" : "#EA580C" },
+            ]}
+          >
             {formatCurrency(premiosTotalFloat)}
           </Text>
         </View>
@@ -154,7 +166,16 @@ export default function HistorialResumenV2Modal({
           <Text
             style={[
               styles.breakdownValueBold,
-              { color: balancePeriodo >= 0 ? "#16A34A" : "#DC2626" },
+              {
+                color:
+                  balancePeriodo >= 0
+                    ? theme.isDarkMode
+                      ? "#4ADE80"
+                      : "#16A34A"
+                    : theme.isDarkMode
+                      ? "#F87171"
+                      : "#DC2626",
+              },
             ]}
           >
             {formatCurrency(balancePeriodo)}
@@ -166,7 +187,16 @@ export default function HistorialResumenV2Modal({
           <Text
             style={[
               styles.breakdownValue,
-              { color: movimientosTotalFloat >= 0 ? "#0284C7" : "#DC2626" },
+              {
+                color:
+                  movimientosTotalFloat >= 0
+                    ? theme.isDarkMode
+                      ? "#38BDF8"
+                      : "#0284C7"
+                    : theme.isDarkMode
+                      ? "#F87171"
+                      : "#DC2626",
+              },
             ]}
           >
             {movimientosTotalFloat > 0 ? "+" : movimientosTotalFloat < 0 ? "-" : ""}
@@ -185,10 +215,16 @@ export default function HistorialResumenV2Modal({
                 {
                   color:
                     totalFinal > 0
-                      ? "#16A34A"
+                      ? theme.isDarkMode
+                        ? "#4ADE80"
+                        : "#16A34A"
                       : totalFinal < 0
-                      ? "#DC2626"
-                      : "#0F172A",
+                        ? theme.isDarkMode
+                          ? "#F87171"
+                          : "#DC2626"
+                        : theme.isDarkMode
+                          ? theme.colors.text
+                          : "#0F172A",
                 },
               ]}
             >
@@ -217,6 +253,10 @@ export default function HistorialResumenV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -237,38 +277,37 @@ export default function HistorialResumenV2Modal({
         >
           <Dialog.Content>
             <View style={styles.webHeaderRow}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: iconBgColor,
-                    width: 34,
-                    height: 34,
-                    borderRadius: 17,
-                  },
-                ]}
+              <View style={styles.headerLeft}>
+                <View
+                  style={[
+                    styles.iconCircle,
+                    { backgroundColor: iconBgColor },
+                  ]}
+                >
+                  <MaterialIcons
+                    name="assessment"
+                    size={20}
+                    color={accentColor}
+                  />
+                </View>
+                <Text style={styles.webTitle}>RESUMEN DEL PERIODO</Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
               >
                 <MaterialIcons
-                  name="assessment"
-                  size={20}
-                  color={primaryColor}
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                 />
-              </View>
-              <Text style={styles.webTitle}>RESUMEN DEL PERIODO</Text>
+              </TouchableOpacity>
             </View>
 
             {renderContent()}
           </Dialog.Content>
-
-          <Dialog.Actions>
-            <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
         </Dialog>
       </Modal>
     );
@@ -308,7 +347,7 @@ export default function HistorialResumenV2Modal({
                 <MaterialIcons
                   name="assessment"
                   size={19}
-                  color={primaryColor}
+                  color={accentColor}
                 />
               </View>
               <Text style={styles.mobileTitle}>RESUMEN DEL PERIODO</Text>
@@ -319,7 +358,11 @@ export default function HistorialResumenV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -337,7 +380,7 @@ export default function HistorialResumenV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   // --- Estilos Web ---
   dialogWebBase: {
     backgroundColor: "white",
@@ -347,6 +390,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 10,
     marginBottom: 12,
   },
@@ -448,7 +492,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#F1F5F9",
     justifyContent: "center",
     alignItems: "center",
   },

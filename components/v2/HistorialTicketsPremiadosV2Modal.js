@@ -13,9 +13,9 @@ import {
   Animated,
   Easing,
 } from "react-native";
-import { Dialog, Button } from "react-native-paper";
+import { Dialog } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useKeypad, KeypadModalDock } from "../../context/KeypadContext";
 import { getKeypadHeight } from "./NumericKeypadV2";
 
@@ -32,8 +32,10 @@ export default function HistorialTicketsPremiadosV2Modal({
   payingPrizeId = null,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -221,7 +223,9 @@ export default function HistorialTicketsPremiadosV2Modal({
         <TouchableOpacity
           style={[
             styles.ticketTab,
-            ticketFilterTab === "todos" && { backgroundColor: primaryColor },
+            ticketFilterTab === "todos" && {
+              backgroundColor: theme.isDarkMode ? "#383844" : primaryColor,
+            },
           ]}
           onPress={() => setTicketFilterTab("todos")}
         >
@@ -272,7 +276,11 @@ export default function HistorialTicketsPremiadosV2Modal({
 
       {/* Barra de Búsqueda */}
       <View style={styles.ticketSearchBox}>
-        <MaterialIcons name="search" size={20} color="#94A3B8" />
+        <MaterialIcons
+          name="search"
+          size={20}
+          color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+        />
         <TextInput
           ref={searchInputRef}
           placeholder="Buscar por ticket #, código, jugada o cliente..."
@@ -297,7 +305,9 @@ export default function HistorialTicketsPremiadosV2Modal({
             }
           }}
           style={styles.ticketSearchInput}
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={
+            theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+          }
         />
         {searchTicketId.length > 0 && (
           <TouchableOpacity
@@ -307,7 +317,11 @@ export default function HistorialTicketsPremiadosV2Modal({
               searchInputRef.current?.focus();
             }}
           >
-            <MaterialIcons name="close" size={18} color="#94A3B8" />
+            <MaterialIcons
+              name="close"
+              size={18}
+              color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+            />
           </TouchableOpacity>
         )}
         {isWeb && (
@@ -316,7 +330,9 @@ export default function HistorialTicketsPremiadosV2Modal({
               { padding: 4, marginLeft: 4, borderRadius: 6 },
               isKeypadVisible &&
                 activeFieldId === "historial_ticket_search" && {
-                  backgroundColor: "#E2E8F0",
+                  backgroundColor: theme.isDarkMode
+                    ? theme.colors.surfaceMuted
+                    : "#E2E8F0",
                 },
             ]}
             onPress={() =>
@@ -336,8 +352,10 @@ export default function HistorialTicketsPremiadosV2Modal({
               size={18}
               color={
                 isKeypadVisible && activeFieldId === "historial_ticket_search"
-                  ? primaryColor
-                  : "#94A3B8"
+                  ? accentColor
+                  : theme.isDarkMode
+                    ? theme.colors.textMuted
+                    : "#94A3B8"
               }
             />
           </TouchableOpacity>
@@ -353,8 +371,19 @@ export default function HistorialTicketsPremiadosV2Modal({
       >
         {filteredTickets.length === 0 ? (
           <View style={{ paddingVertical: 24, alignItems: "center" }}>
-            <MaterialIcons name="check-circle" size={40} color="#CBD5E1" />
-            <Text style={{ marginTop: 8, color: "#64748B" }}>
+            <MaterialIcons
+              name="check-circle"
+              size={40}
+              color={theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"}
+            />
+            <Text
+              style={{
+                marginTop: 8,
+                color: theme.isDarkMode
+                  ? theme.colors.textSecondary
+                  : "#64748B",
+              }}
+            >
               No hay premios con este criterio
             </Text>
           </View>
@@ -481,7 +510,9 @@ export default function HistorialTicketsPremiadosV2Modal({
                         marginTop: 4,
                         paddingTop: 4,
                         borderTopWidth: 1,
-                        borderColor: "#E2E8F0",
+                        borderColor: theme.isDarkMode
+                          ? theme.colors.border
+                          : "#E2E8F0",
                       },
                     ]}
                   >
@@ -497,7 +528,15 @@ export default function HistorialTicketsPremiadosV2Modal({
                     disabled={Boolean(isPaying)}
                     style={[
                       styles.btnPagarTicket,
-                      { backgroundColor: primaryColor },
+                      {
+                        backgroundColor: theme.isDarkMode
+                          ? "#2B2B34"
+                          : primaryColor,
+                      },
+                      theme.isDarkMode && {
+                        borderWidth: 1,
+                        borderColor: theme.colors.borderStrong,
+                      },
                       isPaying && { opacity: 0.6 },
                     ]}
                     onPress={() => {
@@ -545,6 +584,10 @@ export default function HistorialTicketsPremiadosV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -566,56 +609,52 @@ export default function HistorialTicketsPremiadosV2Modal({
           <Dialog.Content
             style={{
               paddingHorizontal: 12,
-              paddingBottom: 4,
+              paddingBottom: 12,
             }}
           >
             <View style={styles.webHeaderRow}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: iconBgColor,
-                    width: 34,
-                    height: 34,
-                    borderRadius: 17,
-                  },
-                ]}
+              <View style={[styles.headerLeft, { flex: 1, marginRight: 8 }]}>
+                <View
+                  style={[
+                    styles.iconCircle,
+                    { backgroundColor: iconBgColor },
+                  ]}
+                >
+                  <MaterialIcons
+                    name="confirmation-number"
+                    size={20}
+                    color={accentColor}
+                  />
+                </View>
+                <Text style={styles.webTitle}>TICKETS PREMIADOS</Text>
+                {currentDrawTitle ? (
+                  <Text style={styles.modalDrawTitleInline} numberOfLines={1}>
+                    - {currentDrawTitle}
+                  </Text>
+                ) : null}
+              </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
               >
                 <MaterialIcons
-                  name="confirmation-number"
-                  size={20}
-                  color={primaryColor}
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                 />
-              </View>
-              <Text style={styles.webTitle}>TICKETS PREMIADOS</Text>
-              {currentDrawTitle ? (
-                <Text style={styles.modalDrawTitleInline} numberOfLines={1}>
-                  - {currentDrawTitle}
-                </Text>
-              ) : null}
+              </TouchableOpacity>
             </View>
 
             {renderContent()}
-          </Dialog.Content>
 
-          <Dialog.Actions
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              paddingHorizontal: 16,
-            }}
-          >
-            <Text style={{ fontSize: 13, color: "#64748B", fontWeight: "600" }}>
-              Total: {listData.length} premios
-            </Text>
-            <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
+            <View style={styles.footerRow}>
+              <Text style={styles.footerCountText}>
+                Total: {listData.length} premios
+              </Text>
+            </View>
+          </Dialog.Content>
         </Dialog>
         <KeypadModalDock fieldPrefix="historial_" />
       </Modal>
@@ -661,7 +700,7 @@ export default function HistorialTicketsPremiadosV2Modal({
                 <MaterialIcons
                   name="confirmation-number"
                   size={19}
-                  color={primaryColor}
+                  color={accentColor}
                 />
               </View>
               <Text style={styles.mobileTitle}>TICKETS PREMIADOS</Text>
@@ -672,7 +711,11 @@ export default function HistorialTicketsPremiadosV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -702,7 +745,7 @@ export default function HistorialTicketsPremiadosV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   // --- Estilos Web ---
   dialogWebBase: {
     backgroundColor: "white",
@@ -712,6 +755,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
     marginBottom: 12,
   },
@@ -825,7 +869,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#F1F5F9",
     justifyContent: "center",
     alignItems: "center",
   },

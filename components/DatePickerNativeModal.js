@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { getServerNow } from "../utils/v2/gamesApiClient";
 
 function DatePickerNativeModalComponent({
@@ -23,6 +23,7 @@ function DatePickerNativeModalComponent({
   maxDate,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const [selectedDate, setSelectedDate] = useState(
     () => value || getServerNow(),
   );
@@ -169,15 +170,16 @@ function DatePickerNativeModalComponent({
                 style={[
                   styles.iconCircle,
                   {
-                    backgroundColor:
-                      theme?.secondary || (theme?.primary ? `${theme.primary}18` : "#EFF6FF"),
+                    backgroundColor: theme.isDarkMode
+                      ? theme.accentTint
+                      : theme?.secondary || (theme?.primary ? `${theme.primary}18` : "#EFF6FF"),
                   },
                 ]}
               >
                 <MaterialIcons
                   name="calendar-today"
                   size={18}
-                  color={theme?.primary || "#2563EB"}
+                  color={theme.isDarkMode ? theme.accentText : (theme?.primary || "#2563EB")}
                 />
               </View>
               <Text style={styles.title}>FECHA</Text>
@@ -199,7 +201,11 @@ function DatePickerNativeModalComponent({
                 style={styles.closeButton}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
               </TouchableOpacity>
             </View>
           </View>
@@ -213,7 +219,7 @@ function DatePickerNativeModalComponent({
               mode="date"
               display="spinner"
               maximumDate={maxDate || undefined}
-              textColor="#0F172A"
+              textColor={theme.isDarkMode ? theme.colors.text : "#0F172A"}
               onChange={(event, date) => {
                 if (date) setSelectedDate(date);
               }}
@@ -238,7 +244,7 @@ const DatePickerNativeModal = React.memo(
 
 export default DatePickerNativeModal;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlayContainer: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 99999,

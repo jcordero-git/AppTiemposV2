@@ -33,7 +33,7 @@ import * as FileSystem from "expo-file-system";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useSnackbar } from "../context/SnackbarContext";
 import { useV2Catalog } from "../context/V2CatalogContext";
 import { useTicketV2 } from "../models/v2/mTicketV2Context";
@@ -339,7 +339,8 @@ export default function VentaV2Screen({ navigation }) {
   }, [isFocused]);
 
   const { userData, ticketProfile, logout } = useAuth();
-  const { theme } = useTheme();
+  const { theme, paperTheme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { showSnackbar, showConfirm } = useSnackbar();
   const { checkVersion } = useCheckAppVersion(false);
   const hasCheckedVersionRef = useRef(false);
@@ -3695,7 +3696,13 @@ export default function VentaV2Screen({ navigation }) {
         : idTicketRechazado
           ? `REENVIAR #${idTicketRechazado}`
           : "VENTA",
-      headerStyle: { backgroundColor: theme.primary },
+      headerStyle: {
+        backgroundColor: theme.primary,
+        ...(theme.isDarkMode && {
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.headerBorder,
+        }),
+      },
       headerTintColor: "#fff",
       headerRight: () => (
         <View style={styles.headerIcons}>
@@ -3715,12 +3722,20 @@ export default function VentaV2Screen({ navigation }) {
             <MaterialIcons
               name="local-activity"
               size={14}
-              color={selectedFreePlay ? "#B45309" : "#FFFFFF"}
+              color={
+                selectedFreePlay
+                  ? theme.isDarkMode
+                    ? "#FBBF24"
+                    : "#B45309"
+                  : "#FFFFFF"
+              }
             />
             <Text
               style={[
                 styles.jgHeaderBadgeText,
-                selectedFreePlay && { color: "#B45309" },
+                selectedFreePlay && {
+                  color: theme.isDarkMode ? "#FBBF24" : "#B45309",
+                },
               ]}
             >
               JG:{" "}
@@ -3817,6 +3832,9 @@ export default function VentaV2Screen({ navigation }) {
   }, [
     navigation,
     theme.primary,
+    theme.isDarkMode,
+    theme.colors.headerBorder,
+    styles,
     selectedSoldTicket,
     idTicketRechazado,
     selectedFreePlay,
@@ -3868,10 +3886,17 @@ export default function VentaV2Screen({ navigation }) {
             setConfirmVisible(true);
           }
         }}
-        underlayColor="#F1F5F9"
+        underlayColor={theme.isDarkMode ? theme.colors.surfaceSubtle : "#F1F5F9"}
         disabled={Boolean(selectedSoldTicket) || item.isValidating}
       >
-        <View style={[styles.tableRow, index % 2 === 1 && styles.tableRowAlt]}>
+        <View
+          style={[
+            styles.tableRow,
+            index % 2 === 1 && styles.tableRowAlt,
+            index % 2 === 1 &&
+              theme.isDarkMode && { backgroundColor: theme.colors.rowAlt },
+          ]}
+        >
           {/* Columna Nº / Selección */}
           <View
             style={[
@@ -3962,7 +3987,11 @@ export default function VentaV2Screen({ navigation }) {
                       ₡{Number(item.revanchaAmount).toLocaleString()}
                     </Text>
                     <Text
-                      style={[styles.cellBetTypeSub, styles.extraSubRevancha]}
+                      style={[
+                        styles.cellBetTypeSub,
+                        styles.extraSubRevancha,
+                        theme.isDarkMode && { color: "#4ADE80" },
+                      ]}
                     >
                       +Revancha
                     </Text>
@@ -3987,7 +4016,7 @@ export default function VentaV2Screen({ navigation }) {
               {item.isValidating ? (
                 <ActivityIndicator
                   size={18}
-                  color={theme?.primary || "#1B8755"}
+                  color={theme.accentText}
                   style={{ width: 18, height: 18 }}
                 />
               ) : !selectedSoldTicket ? (
@@ -4002,7 +4031,7 @@ export default function VentaV2Screen({ navigation }) {
                   <MaterialIcons
                     name="delete-outline"
                     size={20}
-                    color="#EF4444"
+                    color={theme.isDarkMode ? "#F87171" : "#EF4444"}
                   />
                 </TouchableOpacity>
               ) : null}
@@ -4026,7 +4055,7 @@ export default function VentaV2Screen({ navigation }) {
   const hasValidJackpot = Number.isFinite(numJackpot) && numJackpot > 0;
 
   return (
-    <Provider>
+    <Provider theme={paperTheme}>
       <View style={{ flex: 1 }}>
         {loading && (
           <TouchableWithoutFeedback onPress={() => {}}>
@@ -4058,7 +4087,11 @@ export default function VentaV2Screen({ navigation }) {
                     <Text
                       style={[
                         styles.summarySorteoText,
-                        !selectedSorteo && { color: "#94A3B8" },
+                        !selectedSorteo && {
+                          color: theme.isDarkMode
+                            ? theme.colors.placeholder
+                            : "#94A3B8",
+                        },
                       ]}
                       numberOfLines={1}
                     >
@@ -4091,15 +4124,19 @@ export default function VentaV2Screen({ navigation }) {
                             size={12}
                             color={
                               countdownText === "Cerrado"
-                                ? "#DC2626"
-                                : "#B45309"
+                                ? theme.isDarkMode
+                                  ? "#F87171"
+                                  : "#DC2626"
+                                : theme.isDarkMode
+                                  ? "#FBBF24"
+                                  : "#B45309"
                             }
                           />
                           <Text
                             style={[
                               styles.summaryTimerText,
                               countdownText === "Cerrado" && {
-                                color: "#DC2626",
+                                color: theme.isDarkMode ? "#F87171" : "#DC2626",
                               },
                             ]}
                             numberOfLines={1}
@@ -4112,7 +4149,11 @@ export default function VentaV2Screen({ navigation }) {
                   </View>
 
                   <View style={styles.summaryEditBadge}>
-                    <MaterialIcons name="edit" size={15} color="#475569" />
+                    <MaterialIcons
+                      name="edit"
+                      size={15}
+                      color={theme.isDarkMode ? theme.colors.icon : "#475569"}
+                    />
                   </View>
                 </Pressable>
               ) : (
@@ -4121,7 +4162,13 @@ export default function VentaV2Screen({ navigation }) {
                   <View style={styles.formRow}>
                     {/* Dropdown Selector de Sorteo */}
                     <Pressable
-                      style={[styles.selectorDropdown, { flex: 1 }]}
+                      style={[
+                        styles.selectorDropdown,
+                        { flex: 1 },
+                        theme.isDarkMode && {
+                          backgroundColor: theme.colors.inputBg,
+                        },
+                      ]}
                       onPress={() => { entryCardRef.current?.blur?.(); setKeypadVisible(false); setKeypadField(null); setSorteoModalVisible(true); }}
                     >
                       <View style={{ flex: 1, justifyContent: "center" }}>
@@ -4129,7 +4176,11 @@ export default function VentaV2Screen({ navigation }) {
                         <Text
                           style={[
                             styles.selectorValue,
-                            !selectedSorteo && { color: "#94A3B8" },
+                            !selectedSorteo && {
+                              color: theme.isDarkMode
+                                ? theme.colors.placeholder
+                                : "#94A3B8",
+                            },
                           ]}
                           numberOfLines={1}
                         >
@@ -4144,7 +4195,7 @@ export default function VentaV2Screen({ navigation }) {
                       <MaterialIcons
                         name="arrow-drop-down"
                         size={24}
-                        color="#64748B"
+                        color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                       />
                     </Pressable>
 
@@ -4153,6 +4204,7 @@ export default function VentaV2Screen({ navigation }) {
                       {Platform.OS === "web" ? (
                         <DatePickerWeb
                           value={fecha}
+                          label="FECHA"
                           isDropdown={true}
                           onChange={(newDate) => {
                             if (newDate) {
@@ -4164,7 +4216,12 @@ export default function VentaV2Screen({ navigation }) {
                         />
                       ) : (
                         <Pressable
-                          style={styles.selectorDropdown}
+                          style={[
+                            styles.selectorDropdown,
+                            theme.isDarkMode && {
+                              backgroundColor: theme.colors.inputBg,
+                            },
+                          ]}
                           onPress={() => { entryCardRef.current?.blur?.(); setKeypadVisible(false); setKeypadField(null); setShowDatePicker(true); }}
                         >
                           <View style={{ flex: 1, justifyContent: "center" }}>
@@ -4179,7 +4236,9 @@ export default function VentaV2Screen({ navigation }) {
                           <MaterialIcons
                             name="calendar-today"
                             size={18}
-                            color="#64748B"
+                            color={
+                              theme.isDarkMode ? theme.colors.icon : "#64748B"
+                            }
                           />
                         </Pressable>
                       )}
@@ -4190,7 +4249,13 @@ export default function VentaV2Screen({ navigation }) {
                   {selectedSorteo && fecha ? (
                     <View style={[styles.formRow, { marginTop: 8 }]}>
                       <Pressable
-                        style={[styles.selectorDropdown, { flex: 1 }]}
+                        style={[
+                          styles.selectorDropdown,
+                          { flex: 1 },
+                          theme.isDarkMode && {
+                            backgroundColor: theme.colors.inputBg,
+                          },
+                        ]}
                         onPress={() => {
                           entryCardRef.current?.blur?.();
                           setKeypadVisible(false);
@@ -4204,7 +4269,11 @@ export default function VentaV2Screen({ navigation }) {
                             <Text
                               style={[
                                 styles.selectorValue,
-                                !activeSelectedDraw && { color: "#94A3B8" },
+                                !activeSelectedDraw && {
+                                  color: theme.isDarkMode
+                                    ? theme.colors.placeholder
+                                    : "#94A3B8",
+                                },
                                 { flexShrink: 1 },
                               ]}
                               numberOfLines={1}
@@ -4235,8 +4304,12 @@ export default function VentaV2Screen({ navigation }) {
                                   size={11}
                                   color={
                                     countdownText === "Cerrado"
-                                      ? "#DC2626"
-                                      : "#B45309"
+                                      ? theme.isDarkMode
+                                        ? "#F87171"
+                                        : "#DC2626"
+                                      : theme.isDarkMode
+                                        ? "#FBBF24"
+                                        : "#B45309"
                                   }
                                 />
                                 <Text
@@ -4255,7 +4328,9 @@ export default function VentaV2Screen({ navigation }) {
                         <MaterialIcons
                           name="arrow-drop-down"
                           size={24}
-                          color="#64748B"
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
                         />
                       </Pressable>
                     </View>
@@ -4267,7 +4342,7 @@ export default function VentaV2Screen({ navigation }) {
                       <MaterialIcons
                         name="emoji-events"
                         size={16}
-                        color="#B45309"
+                        color={theme.isDarkMode ? "#FBBF24" : "#B45309"}
                       />
                       <Text style={styles.jackpotText}>
                         Acumulado: ₡{numJackpot.toLocaleString()}
@@ -4324,14 +4399,24 @@ export default function VentaV2Screen({ navigation }) {
                           <TextInput
                             ref={clientInputRef}
                             placeholder="Nombre Cliente (Opcional)"
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={
+                              theme.isDarkMode
+                                ? theme.colors.placeholder
+                                : "#94A3B8"
+                            }
                             showSoftInputOnFocus={false}
                             inputMode="none"
                             style={[
                               styles.clientInput,
+                              theme.isDarkMode &&
+                                !(isCurrentDrawClosed || selectedSoldTicket) && {
+                                  backgroundColor: theme.colors.inputBg,
+                                },
                               !!clientName && { paddingRight: 32 },
                               (isCurrentDrawClosed || selectedSoldTicket) && {
-                                backgroundColor: "#F1F5F9",
+                                backgroundColor: theme.isDarkMode
+                                  ? theme.colors.surfaceSubtle
+                                  : "#F1F5F9",
                               },
                             ]}
                             value={clientName}
@@ -4387,7 +4472,11 @@ export default function VentaV2Screen({ navigation }) {
                                 <MaterialIcons
                                   name="cancel"
                                   size={18}
-                                  color="#94A3B8"
+                                  color={
+                                    theme.isDarkMode
+                                      ? theme.colors.textMuted
+                                      : "#94A3B8"
+                                  }
                                 />
                               </TouchableOpacity>
                             )}
@@ -4400,10 +4489,14 @@ export default function VentaV2Screen({ navigation }) {
                               styles.iconButton,
                               isKeypadVisible &&
                                 activeFieldId === "venta_clientName" && {
-                                  backgroundColor: "#E2E8F0",
+                                  backgroundColor: theme.isDarkMode
+                                    ? theme.colors.surfaceMuted
+                                    : "#E2E8F0",
                                 },
                               isCurrentDrawClosed && {
-                                backgroundColor: "#F1F5F9",
+                                backgroundColor: theme.isDarkMode
+                                  ? theme.colors.surfaceSubtle
+                                  : "#F1F5F9",
                                 ...(Platform.OS === "web"
                                   ? { cursor: "not-allowed" }
                                   : {}),
@@ -4429,11 +4522,15 @@ export default function VentaV2Screen({ navigation }) {
                               size={19}
                               color={
                                 isCurrentDrawClosed
-                                  ? "#94A3B8"
+                                  ? theme.isDarkMode
+                                    ? theme.colors.textMuted
+                                    : "#94A3B8"
                                   : isKeypadVisible &&
                                       activeFieldId === "venta_clientName"
-                                    ? theme.primary
-                                    : "#475569"
+                                    ? theme.accentText
+                                    : theme.isDarkMode
+                                      ? theme.colors.icon
+                                      : "#475569"
                               }
                             />
                           </TouchableOpacity>
@@ -4450,7 +4547,9 @@ export default function VentaV2Screen({ navigation }) {
                         <MaterialIcons
                           name="expand-less"
                           size={22}
-                          color="#475569"
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#475569"
+                          }
                         />
                       </TouchableOpacity>
                     )}
@@ -4518,7 +4617,7 @@ export default function VentaV2Screen({ navigation }) {
                 <View style={styles.catalogStatusContainer}>
                   {loadingCatalog ? (
                     <>
-                      <ActivityIndicator size="large" color={theme.primary} />
+                      <ActivityIndicator size="large" color={theme.accentText} />
                       <Text style={styles.catalogStatusTitle}>
                         Cargando sorteos...
                       </Text>
@@ -4528,7 +4627,7 @@ export default function VentaV2Screen({ navigation }) {
                       <MaterialIcons
                         name="error-outline"
                         size={48}
-                        color="#EF4444"
+                        color={theme.isDarkMode ? "#F87171" : "#EF4444"}
                       />
                       <Text style={styles.catalogStatusTitle}>
                         Sin sorteos disponibles
@@ -4540,7 +4639,13 @@ export default function VentaV2Screen({ navigation }) {
                       <TouchableOpacity
                         style={[
                           styles.catalogRetryBtn,
-                          { backgroundColor: theme.primary },
+                          {
+                            backgroundColor: theme.primary,
+                            ...(theme.isDarkMode && {
+                              borderWidth: 1,
+                              borderColor: theme.colors.borderStrong,
+                            }),
+                          },
                         ]}
                         onPress={() => refreshCatalog && refreshCatalog(true)}
                         activeOpacity={0.8}
@@ -4603,10 +4708,10 @@ export default function VentaV2Screen({ navigation }) {
                   style={[
                     styles.tableHeaderRow,
                     {
-                      backgroundColor: theme?.secondary || "#F8FAFC",
-                      borderBottomColor: theme?.isDarkSecondary
-                        ? "rgba(255, 255, 255, 0.12)"
-                        : "#E2E8F0",
+                      backgroundColor: theme?.primary || "#1B8755",
+                      borderBottomColor: theme.isDarkMode
+                        ? theme.colors.headerBorder
+                        : "rgba(255, 255, 255, 0.12)",
                     },
                   ]}
                 >
@@ -4619,9 +4724,7 @@ export default function VentaV2Screen({ navigation }) {
                     <Text
                       style={[
                         styles.tableHeaderText,
-                        {
-                          color: theme?.isDarkSecondary ? "#ffffff" : "#334155",
-                        },
+                        { color: "#ffffff" },
                       ]}
                     >
                       Nº
@@ -4631,9 +4734,7 @@ export default function VentaV2Screen({ navigation }) {
                     <Text
                       style={[
                         styles.tableHeaderText,
-                        {
-                          color: theme?.isDarkSecondary ? "#ffffff" : "#334155",
-                        },
+                        { color: "#ffffff" },
                       ]}
                     >
                       APUESTA
@@ -4643,9 +4744,7 @@ export default function VentaV2Screen({ navigation }) {
                     <Text
                       style={[
                         styles.tableHeaderText,
-                        {
-                          color: theme?.isDarkSecondary ? "#ffffff" : "#334155",
-                        },
+                        { color: "#ffffff" },
                       ]}
                     >
                       EXTRAS
@@ -4655,9 +4754,7 @@ export default function VentaV2Screen({ navigation }) {
                     <Text
                       style={[
                         styles.tableHeaderText,
-                        {
-                          color: theme?.isDarkSecondary ? "#ffffff" : "#334155",
-                        },
+                        { color: "#ffffff" },
                       ]}
                     >
                       SUBTOTAL
@@ -4692,7 +4789,11 @@ export default function VentaV2Screen({ navigation }) {
                       <MaterialIcons
                         name="receipt-long"
                         size={38}
-                        color="#CBD5E1"
+                        color={
+                          theme.isDarkMode
+                            ? theme.colors.borderStrong
+                            : "#CBD5E1"
+                        }
                       />
                       <Text style={styles.emptyTableTitle}>
                         Sin jugadas agregadas
@@ -4756,7 +4857,7 @@ export default function VentaV2Screen({ navigation }) {
                   <MaterialIcons
                     name="warning"
                     size={22}
-                    color={theme?.primary || "#1B8755"}
+                    color={theme.accentText}
                   />
                 </TouchableOpacity>
 
@@ -4773,7 +4874,7 @@ export default function VentaV2Screen({ navigation }) {
                   <MaterialIcons
                     name="price-change"
                     size={22}
-                    color={theme?.primary || "#1B8755"}
+                    color={theme.accentText}
                   />
                 </TouchableOpacity>
 
@@ -4782,7 +4883,7 @@ export default function VentaV2Screen({ navigation }) {
                     <MaterialIcons
                       name="local-activity"
                       size={13}
-                      color="#15803D"
+                      color={theme.isDarkMode ? "#4ADE80" : "#15803D"}
                     />
                     <Text style={styles.freePlayDiscountText}>
                       -₡{effectiveTotals.freePlayApplied.toLocaleString()}
@@ -4803,6 +4904,10 @@ export default function VentaV2Screen({ navigation }) {
                   {
                     backgroundColor: theme.primary,
                     opacity: canPrintOrSave ? 1 : 0.45,
+                    ...(theme.isDarkMode && {
+                      borderWidth: 1,
+                      borderColor: theme.colors.borderStrong,
+                    }),
                   },
                 ]}
               >
@@ -4855,7 +4960,12 @@ export default function VentaV2Screen({ navigation }) {
               }}
             >
               <ScrollView
-                style={{ width: "100%", backgroundColor: "white" }}
+                style={{
+                  width: "100%",
+                  backgroundColor: theme.isDarkMode
+                    ? theme.colors.surfaceSubtle
+                    : "white",
+                }}
                 contentContainerStyle={{
                   alignItems: "center",
                   paddingVertical: 8,
@@ -4868,7 +4978,9 @@ export default function VentaV2Screen({ navigation }) {
                     width: previewPaperWidth,
                     maxWidth: "100%",
                     borderWidth: 1,
-                    borderColor: "#CBD5E1",
+                    borderColor: theme.isDarkMode
+                      ? theme.colors.borderStrong
+                      : "#CBD5E1",
                     borderRadius: 6,
                     overflow: "hidden",
                     backgroundColor: "#FFFFFF",
@@ -5376,7 +5488,7 @@ export default function VentaV2Screen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F8FAFC",

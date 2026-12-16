@@ -1,8 +1,10 @@
 // src/navigation/MainNavigator.js
-import React, { useContext } from "react";
+import React, { useContext, useMemo } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   NavigationContainer,
+  DefaultTheme,
+  DarkTheme,
   createNavigationContainerRef,
 } from "@react-navigation/native";
 import { ActivityIndicator, View } from "react-native";
@@ -45,21 +47,44 @@ export default function MainNavigator() {
 
   const { userData, loading } = useContext(AuthContext);
 
+  const navTheme = useMemo(() => {
+    const base = theme.isDarkMode ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: theme.primary,
+        background: theme.colors.background,
+        card: theme.colors.surface,
+        text: theme.colors.text,
+        border: theme.colors.border,
+      },
+    };
+  }, [theme]);
+
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color={theme.primary} />
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          alignItems: "center",
+          backgroundColor: theme.colors.background,
+        }}
+      >
+        <ActivityIndicator size="large" color={theme.isDarkMode ? "#F4F4F5" : theme.primary} />
       </View>
     );
   }
 
   return (
-    <NavigationContainer ref={navigationRef} linking={linking}>
+    <NavigationContainer ref={navigationRef} linking={linking} theme={navTheme}>
       <Stack.Navigator
         initialRouteName={userData ? "Home" : "Login"}
         screenOptions={{
           headerStyle: { backgroundColor: theme.primary },
           headerTintColor: "#fff",
+          contentStyle: { backgroundColor: theme.colors.background },
           statusBarColor: theme.primary,
           statusBarStyle: "light",
           statusBarAnimation: "none",
@@ -89,7 +114,7 @@ export default function MainNavigator() {
         <Stack.Screen
           name="ResetPassword"
           component={ResetPasswordScreen}
-          options={{ title: "Restablecer Contraseña" }}
+          options={{ title: "Restablecer Contraseña", headerShown: false }}
         />
       </Stack.Navigator>
     </NavigationContainer>

@@ -17,6 +17,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import {
   hasAllDistinctDigits,
@@ -51,6 +52,8 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
   },
   ref,
 ) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { showSnackbar } = useSnackbar();
   const { width } = useWindowDimensions();
   const isWeb = isWebProp !== undefined ? isWebProp : width > 710;
@@ -375,7 +378,11 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
               hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               accessibilityLabel={clearLabel}
             >
-              <MaterialIcons name="cancel" size={17} color="#94A3B8" />
+              <MaterialIcons
+                name="cancel"
+                size={17}
+                color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+              />
             </TouchableOpacity>
           )}
           <TouchableOpacity
@@ -393,8 +400,12 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
               size={18}
               color={
                 keypadVisible && activeField === fieldKey
-                  ? primaryColor
-                  : "#64748B"
+                  ? theme.isDarkMode
+                    ? theme.accentText
+                    : primaryColor
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#64748B"
               }
             />
           </TouchableOpacity>
@@ -410,7 +421,11 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityLabel={clearLabel}
         >
-          <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+          <MaterialIcons
+            name="cancel"
+            size={18}
+            color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+          />
         </TouchableOpacity>
       );
     }
@@ -424,7 +439,11 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
           onPress={handleClosedCardPress}
           style={styles.closedDrawBanner}
         >
-          <MaterialIcons name="lock" size={14} color="#DC2626" />
+          <MaterialIcons
+            name="lock"
+            size={14}
+            color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+          />
           <Text style={styles.closedDrawBannerText}>
             Sorteo / edición cerrado. Seleccione una edición abierta para vender.
           </Text>
@@ -458,8 +477,8 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
               style={[
                 styles.modalityPill,
                 isSelected && {
-                  backgroundColor: primaryColor,
-                  borderColor: primaryColor,
+                  backgroundColor: theme.isDarkMode ? "#2E2E38" : primaryColor,
+                  borderColor: theme.isDarkMode ? "#525262" : primaryColor,
                 },
               ]}
             >
@@ -492,9 +511,13 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
         <View
           style={[
             styles.montoEmbeddedBox,
+            theme.isDarkMode && !isMontoLocked && { backgroundColor: theme.colors.inputBg },
             isMontoLocked && styles.montoEmbeddedBoxLocked,
             activeField === "monto" &&
-              !isMontoLocked && { borderColor: primaryColor, borderWidth: 2 },
+              !isMontoLocked && {
+                borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+                borderWidth: 2,
+              },
           ]}
         >
           <TouchableOpacity
@@ -509,7 +532,15 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
             <MaterialIcons
               name={isMontoLocked ? "lock" : "lock-open"}
               size={18}
-              color={isMontoLocked ? primaryColor : "#64748B"}
+              color={
+                isMontoLocked
+                  ? theme.isDarkMode
+                    ? theme.accentText
+                    : primaryColor
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#64748B"
+              }
             />
           </TouchableOpacity>
           <TextInput
@@ -530,7 +561,9 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
               setMonto(clean);
             }}
             placeholder="Monto"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={
+              theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+            }
             keyboardType="number-pad"
             returnKeyType="next"
             style={[
@@ -565,8 +598,12 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
           style={[
             styles.montoEmbeddedBox,
             { marginLeft: 8 },
+            theme.isDarkMode && !distinctError && { backgroundColor: theme.colors.inputBg },
             distinctError && styles.inputSmallError,
-            activeField === "digits" && { borderColor: primaryColor, borderWidth: 2 },
+            activeField === "digits" && {
+              borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+              borderWidth: 2,
+            },
           ]}
         >
           <TouchableOpacity
@@ -577,7 +614,11 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Gallo Tapado"
           >
-            <MaterialIcons name="casino" size={18} color="#64748B" />
+            <MaterialIcons
+              name="casino"
+              size={18}
+              color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+            />
           </TouchableOpacity>
           <TextInput
             ref={digitsRef}
@@ -592,7 +633,9 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
             }}
             onChangeText={handleDigitsChange}
             placeholder="0-0-0"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={
+              theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+            }
             keyboardType="number-pad"
             returnKeyType="done"
             maxLength={3}
@@ -626,7 +669,11 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
 
       {distinctError && (
         <View style={styles.errorBanner}>
-          <MaterialIcons name="error-outline" size={14} color="#DC2626" />
+          <MaterialIcons
+            name="error-outline"
+            size={14}
+            color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+          />
           <Text style={styles.errorBannerText}>
             Esta modalidad exige 3 dígitos distintos
           </Text>
@@ -640,7 +687,7 @@ const MonazosEntryCard = forwardRef(function MonazosEntryCard(
 
 export default MonazosEntryCard;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   entryCard: {
     backgroundColor: "#ffffff",
     borderRadius: 12,

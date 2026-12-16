@@ -46,7 +46,12 @@ const getInitials = (name) => {
   return parts[0].slice(0, 2).toUpperCase();
 };
 
-function CustomDrawerContent(props) {
+function CustomDrawerContent({
+  isPermanent = false,
+  onHideDesktopDrawer,
+  onOpenCuenta,
+  ...drawerProps
+}) {
   const { theme } = useTheme();
   const { userData, ticketProfile } = useAuth();
   const insets = useSafeAreaInsets();
@@ -74,21 +79,21 @@ function CustomDrawerContent(props) {
   // Detectar si el drawer está abierto
   const isDrawerOpen = useMemo(() => {
     try {
-      if (props.state) {
-        return getDrawerStatusFromState(props.state) === "open";
+      if (drawerProps.state) {
+        return getDrawerStatusFromState(drawerProps.state) === "open";
       }
     } catch (_e) {
       // fallback
     }
     return false;
-  }, [props.state]);
+  }, [drawerProps.state]);
 
   const stepKey = "drawer_account_button";
   const isPending = isStepPending(stepKey);
 
-  // Cerrar el teclado virtual y quitar foco activo cuando se abre el menú lateral
+  // Cerrar el teclado virtual y quitar foco activo cuando se abre el menú lateral (solo en modo deslizable)
   useEffect(() => {
-    if (isDrawerOpen) {
+    if (isDrawerOpen && !isPermanent) {
       if (
         Platform.OS === "web" &&
         typeof document !== "undefined" &&
@@ -100,11 +105,11 @@ function CustomDrawerContent(props) {
       Keyboard.dismiss();
       closeKeypad();
     }
-  }, [isDrawerOpen, closeKeypad]);
+  }, [isDrawerOpen, isPermanent, closeKeypad]);
 
   useEffect(() => {
     let timer;
-    if (isDrawerOpen && isPending) {
+    if ((isDrawerOpen || isPermanent) && isPending) {
       // Esperar a que la transición de apertura del drawer finalice
       timer = setTimeout(() => {
         setSpotlightVisible(true);
@@ -116,7 +121,7 @@ function CustomDrawerContent(props) {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [isDrawerOpen, isPending]);
+  }, [isDrawerOpen, isPermanent, isPending]);
 
   const handleFinishShowcase = () => {
     setSpotlightVisible(false);
@@ -125,17 +130,64 @@ function CustomDrawerContent(props) {
 
   const handleOpenCuentaFromShowcase = () => {
     handleFinishShowcase();
-    props.navigation.closeDrawer();
-    props.onOpenCuenta();
+    if (!isPermanent) {
+      drawerProps.navigation.closeDrawer();
+    }
+    onOpenCuenta();
   };
+
+  const sidebarBorderColor = theme.isDarkSecondary
+    ? "rgba(255, 255, 255, 0.1)"
+    : "rgba(15, 23, 42, 0.08)";
 
   return (
     <View style={{ flex: 1 }} ref={containerRef} collapsable={false}>
+      {isPermanent && (
+        <View
+          style={[
+            styles.desktopSidebarHeader,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              borderBottomColor: sidebarBorderColor,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.desktopSidebarTitle,
+              { color: theme.isDarkSecondary ? "#cbd5e1" : "#475569" },
+            ]}
+          >
+            MENÚ
+          </Text>
+          <TouchableOpacity
+            onPress={() => onHideDesktopDrawer?.(drawerProps.navigation)}
+            accessibilityRole="button"
+            accessibilityLabel="Ocultar menú"
+            style={[
+              styles.desktopCollapseBtn,
+              {
+                backgroundColor: theme.isDarkSecondary
+                  ? "rgba(255, 255, 255, 0.08)"
+                  : "rgba(15, 23, 42, 0.06)",
+              },
+            ]}
+            activeOpacity={0.7}
+          >
+            <MaterialIcons
+              name="chevron-left"
+              size={20}
+              color={theme.isDarkSecondary ? "#e2e8f0" : "#334155"}
+            />
+          </TouchableOpacity>
+        </View>
+      )}
+
       <DrawerContentScrollView
-        {...props}
+        {...drawerProps}
         contentContainerStyle={{ paddingTop: 8 }}
       >
-        <DrawerItemList {...props} />
+        <DrawerItemList {...drawerProps} />
       </DrawerContentScrollView>
 
       {/* Botón de usuario en la parte inferior */}
@@ -157,8 +209,10 @@ function CustomDrawerContent(props) {
             },
           ]}
           onPress={() => {
-            props.navigation.closeDrawer();
-            props.onOpenCuenta();
+            if (!isPermanent) {
+              drawerProps.navigation.closeDrawer();
+            }
+            onOpenCuenta();
           }}
           activeOpacity={0.7}
         >
@@ -217,14 +271,37 @@ function CustomDrawerContent(props) {
 
 export default function DrawerNavigator() {
   const [cuentaModalVisible, setCuentaModalVisible] = useState(false);
+  const [isDesktopDrawerVisible, setIsDesktopDrawerVisible] = useState(true);
   const { width } = useWindowDimensions();
-  const { theme } = useTheme();
+  const { theme, setDesktopDrawerOffset } = useTheme();
   const { logout } = useAuth();
-  const isWeb = width > 768;
-  const drawerWidth = Platform.OS === "web" ? "250px" : 250;
+  const isLargeScreen = width > 768;
+  const isPermanentDrawer = isLargeScreen && isDesktopDrawerVisible;
+  const drawerNumericWidth = 250;
+  const drawerWidth = Platform.OS === "web" ? `${drawerNumericWidth}px` : drawerNumericWidth;
+
+  useEffect(() => {
+    setDesktopDrawerOffset(isPermanentDrawer ? drawerNumericWidth : 0);
+    return () => setDesktopDrawerOffset(0);
+  }, [isPermanentDrawer, setDesktopDrawerOffset]);
 
   const apkVersion =
     Constants.manifest?.version || Constants.expoConfig?.version;
+
+  const handleToggleDesktopDrawer = (navigation) => {
+    const nextVisible = !isDesktopDrawerVisible;
+    setIsDesktopDrawerVisible(nextVisible);
+    if (!nextVisible && navigation?.closeDrawer) {
+      navigation.closeDrawer();
+    }
+  };
+
+  const handleHideDesktopDrawer = (navigation) => {
+    setIsDesktopDrawerVisible(false);
+    if (navigation?.closeDrawer) {
+      navigation.closeDrawer();
+    }
+  };
 
   const handleLogout = () => {
     setCuentaModalVisible(false);
@@ -240,12 +317,44 @@ export default function DrawerNavigator() {
         drawerContent={(props) => (
           <CustomDrawerContent
             {...props}
+            isPermanent={isPermanentDrawer}
+            onHideDesktopDrawer={handleHideDesktopDrawer}
             onOpenCuenta={() => setCuentaModalVisible(true)}
           />
         )}
-        screenOptions={{
-          headerStyle: { backgroundColor: theme.primary },
+        screenOptions={({ navigation }) => ({
+          headerStyle: {
+            backgroundColor: theme.primary,
+            ...(theme.isDarkMode && {
+              borderBottomWidth: 1,
+              borderBottomColor: theme.colors.headerBorder,
+              elevation: 0,
+              shadowOpacity: 0,
+            }),
+          },
           headerTintColor: "#fff",
+          sceneStyle: {
+            backgroundColor: theme.colors.background,
+          },
+          headerLeft: isLargeScreen
+            ? ({ tintColor }) => (
+                <TouchableOpacity
+                  onPress={() => handleToggleDesktopDrawer(navigation)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isDesktopDrawerVisible ? "Ocultar menú" : "Mostrar menú"
+                  }
+                  style={styles.desktopToggleBtn}
+                  activeOpacity={0.7}
+                >
+                  <MaterialIcons
+                    name={isDesktopDrawerVisible ? "menu-open" : "menu"}
+                    size={24}
+                    color={tintColor || "#ffffff"}
+                  />
+                </TouchableOpacity>
+              )
+            : undefined,
           drawerActiveTintColor: theme.isDarkSecondary
             ? "#ffffff"
             : theme.primary,
@@ -260,15 +369,19 @@ export default function DrawerNavigator() {
           drawerStyle: {
             backgroundColor: theme.secondary,
             width: drawerWidth,
+            borderRightWidth: isPermanentDrawer ? 1 : 0,
+            borderRightColor: theme.isDarkSecondary
+              ? "rgba(255, 255, 255, 0.1)"
+              : "rgba(15, 23, 42, 0.08)",
           },
           drawerItemStyle: {
             borderRadius: 6,
             marginHorizontal: 8,
             marginVertical: 2,
           },
-          drawerType: "slide",
-          swipeEnabled: true,
-        }}
+          drawerType: isPermanentDrawer ? "permanent" : "slide",
+          swipeEnabled: !isLargeScreen,
+        })}
       >
         <Drawer.Screen
           name="VentaV2"
@@ -314,6 +427,33 @@ export default function DrawerNavigator() {
 }
 
 const styles = StyleSheet.create({
+  desktopToggleBtn: {
+    marginLeft: 10,
+    padding: 8,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  desktopSidebarHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+  },
+  desktopSidebarTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 1,
+  },
+  desktopCollapseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
   footerWrapper: {
     paddingHorizontal: 8,
     paddingTop: 8,

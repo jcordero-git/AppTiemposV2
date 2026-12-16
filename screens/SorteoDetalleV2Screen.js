@@ -13,7 +13,7 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useSnackbar } from "../context/SnackbarContext";
 import { useV2Catalog, filterOpenDraws } from "../context/V2CatalogContext";
@@ -34,6 +34,7 @@ export default function SorteoDetalleV2Screen({
 }) {
   const { sorteo } = route?.params || {};
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { logout } = useAuth();
   const { showSnackbar } = useSnackbar();
   const {
@@ -141,11 +142,24 @@ export default function SorteoDetalleV2Screen({
     if (navigation?.setOptions && sorteo?.name && !isEmbedded) {
       navigation.setOptions({
         title: sorteo.name,
-        headerStyle: { backgroundColor: theme.primary },
+        headerStyle: {
+          backgroundColor: theme.primary,
+          ...(theme.isDarkMode && {
+            borderBottomWidth: 1,
+            borderBottomColor: theme.colors.headerBorder,
+          }),
+        },
         headerTintColor: "#fff",
       });
     }
-  }, [navigation, sorteo, theme.primary, isEmbedded]);
+  }, [
+    navigation,
+    sorteo,
+    theme.primary,
+    theme.isDarkMode,
+    theme.colors.headerBorder,
+    isEmbedded,
+  ]);
 
   const sellerRatesEntries = useMemo(() => {
     if (!sorteo?.sellerRates || typeof sorteo.sellerRates !== "object") {
@@ -319,8 +333,14 @@ export default function SorteoDetalleV2Screen({
             style={[
               styles.cellText,
               isExhausted
-                ? { color: "#EF4444", fontWeight: "700" }
-                : { color: "#059669", fontWeight: "700" },
+                ? {
+                    color: theme.isDarkMode ? "#F87171" : "#EF4444",
+                    fontWeight: "700",
+                  }
+                : {
+                    color: theme.isDarkMode ? "#34D399" : "#059669",
+                    fontWeight: "700",
+                  },
               { flex: 1.8, textAlign: "right" },
             ]}
             numberOfLines={1}
@@ -344,13 +364,17 @@ export default function SorteoDetalleV2Screen({
           <View
             style={[
               styles.sorteoIconCircle,
-              { backgroundColor: `${theme.primary}15` },
+              {
+                backgroundColor: theme.isDarkMode
+                  ? theme.accentTint
+                  : `${theme.primary}15`,
+              },
             ]}
           >
             <MaterialIcons
               name="confirmation-number"
               size={20}
-              color={theme.primary}
+              color={theme.accentText}
             />
           </View>
           <View style={{ flex: 1 }}>
@@ -442,13 +466,23 @@ export default function SorteoDetalleV2Screen({
             <View
               style={[
                 styles.readOnlyInput,
-                { borderColor: "#A7F3D0", backgroundColor: "#ECFDF5" },
+                {
+                  borderColor: theme.isDarkMode
+                    ? "rgba(34, 197, 94, 0.35)"
+                    : "#A7F3D0",
+                  backgroundColor: theme.isDarkMode
+                    ? "rgba(34, 197, 94, 0.14)"
+                    : "#ECFDF5",
+                },
               ]}
             >
               <Text
                 style={[
                   styles.readOnlyInputText,
-                  { color: "#059669", fontWeight: "800" },
+                  {
+                    color: theme.isDarkMode ? "#34D399" : "#059669",
+                    fontWeight: "800",
+                  },
                 ]}
               >
                 {typeof jackpot === "object"
@@ -471,10 +505,14 @@ export default function SorteoDetalleV2Screen({
             <View
               style={[
                 styles.iconCircleSmall,
-                { backgroundColor: `${theme.primary}18` },
+                { backgroundColor: theme.accentTint },
               ]}
             >
-              <MaterialIcons name="shield" size={18} color={theme.primary} />
+              <MaterialIcons
+                name="shield"
+                size={18}
+                color={theme.accentText}
+              />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.mobileBtnTitle}>
@@ -496,7 +534,7 @@ export default function SorteoDetalleV2Screen({
       {/* Card 2: Modalidades, Multiplicadores y Comisiones (sellerRates) */}
       <View style={styles.card}>
         <View style={styles.sectionHeaderRow}>
-          <MaterialIcons name="percent" size={16} color={theme.primary} />
+          <MaterialIcons name="percent" size={16} color={theme.accentText} />
           <Text style={styles.sectionHeaderTitle}>
             MODALIDADES, PAGOS Y COMISIONES
           </Text>
@@ -576,7 +614,11 @@ export default function SorteoDetalleV2Screen({
       {upcomingDraws.length > 0 && (
         <View style={styles.card}>
           <View style={styles.sectionHeaderRow}>
-            <MaterialIcons name="event-available" size={16} color={theme.primary} />
+            <MaterialIcons
+              name="event-available"
+              size={16}
+              color={theme.accentText}
+            />
             <Text style={styles.sectionHeaderTitle}>
               PRÓXIMOS SORTEOS ({upcomingDraws.length})
             </Text>
@@ -595,7 +637,9 @@ export default function SorteoDetalleV2Screen({
                 style={[
                   styles.comisionRow,
                   isSelected && {
-                    backgroundColor: `${theme.primary}12`,
+                    backgroundColor: theme.isDarkMode
+                      ? theme.accentTint
+                      : `${theme.primary}12`,
                     borderRadius: 6,
                     marginHorizontal: -4,
                     paddingHorizontal: 4,
@@ -609,7 +653,7 @@ export default function SorteoDetalleV2Screen({
                 <Text
                   style={[
                     styles.comisionLabel,
-                    isSelected && { fontWeight: "800", color: theme.primary },
+                    isSelected && { fontWeight: "800", color: theme.accentText },
                   ]}
                   numberOfLines={1}
                 >
@@ -618,7 +662,12 @@ export default function SorteoDetalleV2Screen({
                 <View
                   style={[
                     styles.comisionBadge,
-                    isSelected && { backgroundColor: theme.primary },
+                    isSelected && {
+                      backgroundColor: theme.primary,
+                      ...(theme.isDarkMode && {
+                        borderColor: theme.colors.borderStrong,
+                      }),
+                    },
                   ]}
                 >
                   <Text
@@ -651,7 +700,13 @@ export default function SorteoDetalleV2Screen({
 
         {rulesDate || activeDraw?.drawDay ? (
           <View style={styles.datePill}>
-            <MaterialIcons name="event" size={13} color="#475569" />
+            <MaterialIcons
+              name="event"
+              size={13}
+              color={
+                theme.isDarkMode ? theme.colors.textSecondary : "#475569"
+              }
+            />
             <Text style={styles.datePillText}>
               {rulesDate || activeDraw.drawDay}
               {activeDraw?.label ? ` • ${activeDraw.label}` : ""}
@@ -684,7 +739,7 @@ export default function SorteoDetalleV2Screen({
 
         {loadingRules ? (
           <View style={styles.emptyTableContainer}>
-            <ActivityIndicator size="small" color={theme.primary} />
+            <ActivityIndicator size="small" color={theme.accentText} />
             <Text style={styles.emptyTableText}>
               Consultando disponibilidad de límites...
             </Text>
@@ -705,9 +760,14 @@ export default function SorteoDetalleV2Screen({
                     <MaterialIcons
                       name="error-outline"
                       size={36}
-                      color="#EF4444"
+                      color={theme.isDarkMode ? "#F87171" : "#EF4444"}
                     />
-                    <Text style={[styles.emptyTableTitle, { color: "#EF4444" }]}>
+                    <Text
+                      style={[
+                        styles.emptyTableTitle,
+                        { color: theme.isDarkMode ? "#F87171" : "#EF4444" },
+                      ]}
+                    >
                       Error al consultar
                     </Text>
                     <Text style={styles.emptyTableText}>{rulesError}</Text>
@@ -717,7 +777,9 @@ export default function SorteoDetalleV2Screen({
                     <MaterialIcons
                       name="check-circle-outline"
                       size={36}
-                      color="#CBD5E1"
+                      color={
+                        theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"
+                      }
                     />
                     <Text style={styles.emptyTableTitle}>Sin restricciones</Text>
                     <Text style={styles.emptyTableText}>
@@ -734,7 +796,14 @@ export default function SorteoDetalleV2Screen({
   );
 
   return (
-    <View style={[styles.container, isEmbedded && styles.containerEmbedded]}>
+    <View
+      style={[
+        styles.container,
+        !isEmbedded &&
+          theme.isDarkMode && { backgroundColor: theme.colors.background },
+        isEmbedded && styles.containerEmbedded,
+      ]}
+    >
       <View
         style={[
           styles.mainWrapper,
@@ -760,7 +829,7 @@ export default function SorteoDetalleV2Screen({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F1F5F9",

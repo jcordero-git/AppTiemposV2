@@ -13,67 +13,41 @@ import {
   Easing,
   ActivityIndicator,
 } from "react-native";
-import { Dialog, Button } from "react-native-paper";
+import { Dialog } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { formatDateLocal } from "../../utils/datetimeUtils";
 
-function resolveTicketBadge(ticket) {
+function resolveTicketBadge(ticket, isDarkMode = false) {
   const qs = ticket?.queueStatus;
   const st = Number(ticket?.status);
 
+  const red = isDarkMode
+    ? { bg: "rgba(239, 68, 68, 0.16)", text: "#F87171", border: "rgba(239, 68, 68, 0.35)" }
+    : { bg: "#FEF2F2", text: "#DC2626", border: "#FECACA" };
+  const green = isDarkMode
+    ? { bg: "rgba(34, 197, 94, 0.16)", text: "#4ADE80", border: "rgba(34, 197, 94, 0.35)" }
+    : { bg: "#DCFCE7", text: "#15803D", border: "#BBF7D0" };
+  const amber = isDarkMode
+    ? { bg: "rgba(245, 158, 11, 0.16)", text: "#FBBF24", border: "rgba(245, 158, 11, 0.35)" }
+    : { bg: "#FEF3C7", text: "#B45309", border: "#FDE68A" };
+
   if (qs === "FNS" && st === 202) {
-    return {
-      label: "ANULADO",
-      bg: "#FEF2F2",
-      text: "#DC2626",
-      border: "#FECACA",
-      isAnulado: true,
-    };
+    return { label: "ANULADO", ...red, isAnulado: true };
   }
   if (qs === "FNS" && st === 201) {
-    return {
-      label: "VENDIDO",
-      bg: "#DCFCE7",
-      text: "#15803D",
-      border: "#BBF7D0",
-      isSold: true,
-    };
+    return { label: "VENDIDO", ...green, isSold: true };
   }
   if (qs === "RJT" || st === 403 || st === 422) {
-    return {
-      label: "RECHAZADO",
-      bg: "#FEF2F2",
-      text: "#DC2626",
-      border: "#FECACA",
-      isRejected: true,
-    };
+    return { label: "RECHAZADO", ...red, isRejected: true };
   }
   if (qs === "CRT" || qs === "PRS") {
-    return {
-      label: "PENDIENTE",
-      bg: "#FEF3C7",
-      text: "#B45309",
-      border: "#FDE68A",
-      isPending: true,
-    };
+    return { label: "PENDIENTE", ...amber, isPending: true };
   }
   if (st === 202) {
-    return {
-      label: "ANULADO",
-      bg: "#FEF2F2",
-      text: "#DC2626",
-      border: "#FECACA",
-      isAnulado: true,
-    };
+    return { label: "ANULADO", ...red, isAnulado: true };
   }
-  return {
-    label: "VENDIDO",
-    bg: "#DCFCE7",
-    text: "#15803D",
-    border: "#BBF7D0",
-    isSold: true,
-  };
+  return { label: "VENDIDO", ...green, isSold: true };
 }
 
 export default function TiemposVendidosV2Modal({
@@ -90,8 +64,10 @@ export default function TiemposVendidosV2Modal({
   onReprintTicket,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -242,7 +218,7 @@ export default function TiemposVendidosV2Modal({
   const renderTicketCard = (item, index) => {
     const esSeleccionado = selectedTicket?.id === item.id;
     const isLoadingThis = loadingTicketId === item.id;
-    const badge = resolveTicketBadge(item);
+    const badge = resolveTicketBadge(item, theme.isDarkMode);
     const totalAmt = Number(item?.totals?.amount ?? item?.totalAmount ?? 0);
     const dateVal = item.updatedAt || item.createdAt;
     const canVoid =
@@ -257,15 +233,23 @@ export default function TiemposVendidosV2Modal({
         style={[
           styles.mobileItemCard,
           esSeleccionado && {
-            borderColor: primaryColor,
-            backgroundColor: `${primaryColor}08`,
+            borderColor: theme.isDarkMode
+              ? theme.colors.borderStrong
+              : primaryColor,
+            backgroundColor: theme.isDarkMode
+              ? theme.accentTint
+              : `${primaryColor}08`,
           },
           loadingTicketId && !isLoadingThis && {
             opacity: 0.5,
           },
           isLoadingThis && {
-            borderColor: primaryColor,
-            backgroundColor: `${primaryColor}06`,
+            borderColor: theme.isDarkMode
+              ? theme.colors.borderStrong
+              : primaryColor,
+            backgroundColor: theme.isDarkMode
+              ? theme.accentTint
+              : `${primaryColor}06`,
           },
         ]}
       >
@@ -296,14 +280,18 @@ export default function TiemposVendidosV2Modal({
             <Text style={styles.mobileItemClientText} numberOfLines={1}>
               Cliente: {item.clientName || "Sin nombre"}
             </Text>
-            <Text style={[styles.amountText, { color: primaryColor }]}>
+            <Text style={[styles.amountText, { color: accentColor }]}>
               ₡{totalAmt.toLocaleString()}
             </Text>
           </View>
 
           {dateVal && (
             <View style={styles.itemDateRow}>
-              <MaterialIcons name="schedule" size={13} color="#64748B" />
+              <MaterialIcons
+                name="schedule"
+                size={13}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
               <Text style={styles.mobileItemDateText}>
                 {formatDateLocal(dateVal, "dd/MM/yyyy hh:mm:ss a")}
               </Text>
@@ -318,8 +306,12 @@ export default function TiemposVendidosV2Modal({
                   styles.quickActionBtn,
                   isLoadingThis &&
                     loadingAction === "reprint" && {
-                      borderColor: primaryColor,
-                      backgroundColor: `${primaryColor}12`,
+                      borderColor: theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor,
+                      backgroundColor: theme.isDarkMode
+                        ? theme.accentTint
+                        : `${primaryColor}12`,
                     },
                 ]}
                 disabled={Boolean(loadingTicketId)}
@@ -329,11 +321,11 @@ export default function TiemposVendidosV2Modal({
                 }}
               >
                 {isLoadingThis && loadingAction === "reprint" ? (
-                  <ActivityIndicator size={13} color={primaryColor} />
+                  <ActivityIndicator size={13} color={accentColor} />
                 ) : (
-                  <MaterialIcons name="print" size={15} color={primaryColor} />
+                  <MaterialIcons name="print" size={15} color={accentColor} />
                 )}
-                <Text style={[styles.quickActionText, { color: primaryColor }]}>
+                <Text style={[styles.quickActionText, { color: accentColor }]}>
                   {isLoadingThis && loadingAction === "reprint"
                     ? "Cargando..."
                     : "Reimprimir"}
@@ -347,8 +339,12 @@ export default function TiemposVendidosV2Modal({
                   styles.quickActionBtn,
                   isLoadingThis &&
                     loadingAction === "copy" && {
-                      borderColor: primaryColor,
-                      backgroundColor: `${primaryColor}12`,
+                      borderColor: theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor,
+                      backgroundColor: theme.isDarkMode
+                        ? theme.accentTint
+                        : `${primaryColor}12`,
                     },
                 ]}
                 disabled={Boolean(loadingTicketId)}
@@ -358,9 +354,16 @@ export default function TiemposVendidosV2Modal({
                 }}
               >
                 {isLoadingThis && loadingAction === "copy" ? (
-                  <ActivityIndicator size={13} color="#334155" />
+                  <ActivityIndicator
+                    size={13}
+                    color={theme.isDarkMode ? theme.colors.text : "#334155"}
+                  />
                 ) : (
-                  <MaterialIcons name="content-copy" size={14} color="#334155" />
+                  <MaterialIcons
+                    name="content-copy"
+                    size={14}
+                    color={theme.isDarkMode ? theme.colors.text : "#334155"}
+                  />
                 )}
                 <Text style={styles.quickActionText}>
                   {isLoadingThis && loadingAction === "copy"
@@ -380,8 +383,17 @@ export default function TiemposVendidosV2Modal({
                   handleClose();
                 }}
               >
-                <MaterialIcons name="delete-outline" size={15} color="#DC2626" />
-                <Text style={[styles.quickActionText, { color: "#DC2626" }]}>
+                <MaterialIcons
+                  name="delete-outline"
+                  size={15}
+                  color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+                />
+                <Text
+                  style={[
+                    styles.quickActionText,
+                    { color: theme.isDarkMode ? "#F87171" : "#DC2626" },
+                  ]}
+                >
                   Anular
                 </Text>
               </TouchableOpacity>
@@ -397,15 +409,25 @@ export default function TiemposVendidosV2Modal({
 
         {/* Loading Overlay en la tarjeta seleccionada */}
         {isLoadingThis && (
-          <View style={styles.cardLoadingOverlay} pointerEvents="none">
+          <View
+            style={[
+              styles.cardLoadingOverlay,
+              theme.isDarkMode && { backgroundColor: "rgba(20, 20, 24, 0.90)" },
+            ]}
+            pointerEvents="none"
+          >
             <View
               style={[
                 styles.loadingBadgeBox,
-                { borderColor: `${primaryColor}40` },
+                {
+                  borderColor: theme.isDarkMode
+                    ? theme.colors.borderStrong
+                    : `${primaryColor}40`,
+                },
               ]}
             >
-              <ActivityIndicator size="small" color={primaryColor} />
-              <Text style={[styles.cardLoadingText, { color: primaryColor }]}>
+              <ActivityIndicator size="small" color={accentColor} />
+              <Text style={[styles.cardLoadingText, { color: accentColor }]}>
                 {loadingAction === "reprint"
                   ? "Cargando para reimpresión..."
                   : loadingAction === "copy"
@@ -436,6 +458,10 @@ export default function TiemposVendidosV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -456,39 +482,54 @@ export default function TiemposVendidosV2Modal({
         >
           <Dialog.Content>
             <View style={styles.webHeaderRow}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: iconBgColor,
-                    width: 34,
-                    height: 34,
-                    borderRadius: 17,
-                  },
-                ]}
-              >
-                <MaterialIcons
-                  name="format-list-numbered"
-                  size={22}
-                  color={primaryColor}
-                />
-              </View>
-              <View style={{ flex: 1, marginLeft: 10 }}>
+              <View style={styles.headerLeft}>
                 <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                  style={[
+                    styles.iconCircle,
+                    { backgroundColor: iconBgColor },
+                  ]}
                 >
-                  <Text style={styles.webTitle}>TIQUETES VENDIDOS</Text>
-                  {(loading || loadingTicketId) && (
-                    <ActivityIndicator size="small" color={primaryColor} />
+                  <MaterialIcons
+                    name="format-list-numbered"
+                    size={22}
+                    color={accentColor}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View
+                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                  >
+                    <Text style={styles.webTitle} numberOfLines={1}>
+                      TIQUETES VENDIDOS
+                    </Text>
+                    {(loading || loadingTicketId) && (
+                      <ActivityIndicator size="small" color={accentColor} />
+                    )}
+                  </View>
+                  {(selectedDraw?.label || selectedSorteo?.name) && (
+                    <Text style={styles.webSubtitle} numberOfLines={1}>
+                      {selectedSorteo?.name ? `${selectedSorteo.name} • ` : ""}
+                      {selectedDraw?.label || selectedDraw?.drawDay || ""}
+                    </Text>
                   )}
                 </View>
-                {(selectedDraw?.label || selectedSorteo?.name) && (
-                  <Text style={styles.webSubtitle} numberOfLines={1}>
-                    {selectedSorteo?.name ? `${selectedSorteo.name} • ` : ""}
-                    {selectedDraw?.label || selectedDraw?.drawDay || ""}
-                  </Text>
-                )}
               </View>
+
+              <TouchableOpacity
+                onPress={handleClose}
+                style={[
+                  styles.closeButton,
+                  loadingTicketId && { opacity: 0.5 },
+                ]}
+                disabled={Boolean(loadingTicketId)}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
+              </TouchableOpacity>
             </View>
 
             <View style={{ maxHeight: listMaxH }}>
@@ -501,7 +542,7 @@ export default function TiemposVendidosV2Modal({
                   <View style={styles.emptyContainer}>
                     {loading ? (
                       <>
-                        <ActivityIndicator size="small" color={primaryColor} />
+                        <ActivityIndicator size="small" color={accentColor} />
                         <Text style={styles.emptyText}>
                           Cargando tiquetes vendidos...
                         </Text>
@@ -511,7 +552,11 @@ export default function TiemposVendidosV2Modal({
                         <MaterialIcons
                           name="receipt-long"
                           size={38}
-                          color="#CBD5E1"
+                          color={
+                            theme.isDarkMode
+                              ? theme.colors.borderStrong
+                              : "#CBD5E1"
+                          }
                         />
                         <Text style={styles.emptyText}>
                           No hay tiquetes vendidos
@@ -523,20 +568,6 @@ export default function TiemposVendidosV2Modal({
               </ScrollView>
             </View>
           </Dialog.Content>
-
-          <Dialog.Actions>
-            <Button
-              textColor="#EF4444"
-              style={[
-                styles.actionButton,
-                loadingTicketId && { opacity: 0.5 },
-              ]}
-              disabled={Boolean(loadingTicketId)}
-              onPress={handleClose}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
         </Dialog>
       </Modal>
     );
@@ -574,7 +605,7 @@ export default function TiemposVendidosV2Modal({
                 <MaterialIcons
                   name="format-list-numbered"
                   size={19}
-                  color={primaryColor}
+                  color={accentColor}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -589,7 +620,7 @@ export default function TiemposVendidosV2Modal({
                     TIQUETES VENDIDOS
                   </Text>
                   {(loading || loadingTicketId) && (
-                    <ActivityIndicator size="small" color={primaryColor} />
+                    <ActivityIndicator size="small" color={accentColor} />
                   )}
                 </View>
                 {(selectedDraw?.label || selectedSorteo?.name) && (
@@ -610,7 +641,11 @@ export default function TiemposVendidosV2Modal({
               disabled={Boolean(loadingTicketId)}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -626,7 +661,7 @@ export default function TiemposVendidosV2Modal({
               <View style={styles.emptyContainer}>
                 {loading ? (
                   <>
-                    <ActivityIndicator size="small" color={primaryColor} />
+                    <ActivityIndicator size="small" color={accentColor} />
                     <Text style={styles.emptyText}>
                       Cargando tiquetes vendidos...
                     </Text>
@@ -636,7 +671,9 @@ export default function TiemposVendidosV2Modal({
                     <MaterialIcons
                       name="receipt-long"
                       size={42}
-                      color="#CBD5E1"
+                      color={
+                        theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"
+                      }
                     />
                     <Text style={styles.emptyText}>
                       No hay tiquetes vendidos
@@ -654,7 +691,7 @@ export default function TiemposVendidosV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -663,6 +700,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 10,
     marginBottom: 12,
   },

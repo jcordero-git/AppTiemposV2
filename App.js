@@ -15,22 +15,45 @@ import { TicketV2Provider } from "./models/v2/mTicketV2Context";
 
 import MainNavigator from "./navigation/mainNavigator";
 
-function ThemedStatusBar() {
-  const { theme } = useTheme();
+function ThemedAppShell() {
+  const { theme, paperTheme } = useTheme();
 
   React.useEffect(() => {
     if (Platform.OS === "android") {
       StatusBar.setBackgroundColor(theme.primary, false);
       StatusBar.setBarStyle("light-content", false);
     }
-  }, [theme.primary]);
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      const bg = theme.colors?.background || "#F8FAFC";
+      document.documentElement.style.backgroundColor = bg;
+      document.body.style.backgroundColor = bg;
+      document.documentElement.style.colorScheme = theme.isDarkMode
+        ? "dark"
+        : "light";
+    }
+  }, [theme.primary, theme.isDarkMode, theme.colors?.background]);
 
   return (
-    <StatusBar
-      backgroundColor={theme.primary}
-      barStyle="light-content"
-      animated={false}
-    />
+    <>
+      <StatusBar
+        backgroundColor={theme.primary}
+        barStyle="light-content"
+        animated={false}
+      />
+      <TourProvider>
+        <PaperProvider theme={paperTheme}>
+          <SnackbarProvider>
+            <KeypadProvider>
+              <V2CatalogProvider>
+                <TicketV2Provider>
+                  <MainNavigator />
+                </TicketV2Provider>
+              </V2CatalogProvider>
+            </KeypadProvider>
+          </SnackbarProvider>
+        </PaperProvider>
+      </TourProvider>
+    </>
   );
 }
 
@@ -51,20 +74,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
         <ThemeProvider>
-          <ThemedStatusBar />
-          <TourProvider>
-            <PaperProvider>
-              <SnackbarProvider>
-                <KeypadProvider>
-                  <V2CatalogProvider>
-                    <TicketV2Provider>
-                      <MainNavigator />
-                    </TicketV2Provider>
-                  </V2CatalogProvider>
-                </KeypadProvider>
-              </SnackbarProvider>
-            </PaperProvider>
-          </TourProvider>
+          <ThemedAppShell />
         </ThemeProvider>
       </AuthProvider>
     </GestureHandlerRootView>

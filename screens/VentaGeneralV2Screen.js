@@ -21,7 +21,7 @@ import DatePickerWeb from "../components/DatePickerWeb";
 
 import { useSnackbar } from "../context/SnackbarContext";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useV2Catalog, isDrawOpen } from "../context/V2CatalogContext";
 import { formatDate } from "../utils/datetimeUtils";
 import mFechaSeleccionada from "../models/mFechaSeleccionadaSingleton";
@@ -99,7 +99,8 @@ export default function VentaGeneralV2Screen({ navigation }) {
   const { showSnackbar } = useSnackbar();
   const { logout } = useAuth();
   const [loading, setLoading] = useState(false);
-  const { theme } = useTheme();
+  const { theme, paperTheme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const isFocused = useIsFocused();
 
   const {
@@ -381,7 +382,13 @@ export default function VentaGeneralV2Screen({ navigation }) {
     if (!navigation?.setOptions) return;
     navigation.setOptions({
       title: "VENTA GENERAL",
-      headerStyle: { backgroundColor: theme.primary },
+      headerStyle: {
+        backgroundColor: theme.primary,
+        ...(theme.isDarkMode && {
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.headerBorder,
+        }),
+      },
       headerTintColor: "#fff",
       headerRight: () => (
         <Pressable
@@ -832,13 +839,17 @@ export default function VentaGeneralV2Screen({ navigation }) {
     };
   }, [ticketsEdicion, targetDrawIds, gameType, modalityFilter, sorteoExtrasList]);
 
-  const headerTextColor = useMemo(
-    () => (theme?.isDarkSecondary ? "#ffffff" : "#334155"),
-    [theme?.isDarkSecondary],
-  );
+  const headerTextColor = "#ffffff";
 
   const renderGridRow = ({ item: row, index }) => (
-    <View style={[styles.gridRow, index % 2 === 1 && styles.gridRowAlt]}>
+    <View
+      style={[
+        styles.gridRow,
+        index % 2 === 1 && styles.gridRowAlt,
+        index % 2 === 1 &&
+          theme.isDarkMode && { backgroundColor: theme.colors.rowAlt },
+      ]}
+    >
       {row.map((cell) => {
         const normalVal = Number(cell.monto || 0);
         const revVal = cell.reventado ? Number(cell.montoReventado || 0) : 0;
@@ -857,6 +868,8 @@ export default function VentaGeneralV2Screen({ navigation }) {
               styles.gridCell,
               isWeb && styles.gridCellDesktop,
               hasSale && styles.gridCellActive,
+              hasSale &&
+                theme.isDarkMode && { borderColor: theme.colors.borderStrong },
             ]}
           >
             {/* Fila 1: Número */}
@@ -865,7 +878,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
                 style={[
                   styles.numBadge,
                   hasSale
-                    ? { backgroundColor: "#0F172A" }
+                    ? { backgroundColor: theme.isDarkMode ? "#2B2B34" : "#0F172A" }
                     : styles.numBadgeEmpty,
                 ]}
               >
@@ -899,7 +912,11 @@ export default function VentaGeneralV2Screen({ navigation }) {
             {/* Fila 3: Extras (Reventado / Mega) */}
             {cell.reventado && revVal > 0 && (
               <View style={styles.cellRevRow}>
-                <FontAwesome name="bomb" size={11} color="#DC2626" />
+                <FontAwesome
+                  name="bomb"
+                  size={11}
+                  color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+                />
                 <Text
                   style={styles.cellRevAmountText}
                   numberOfLines={1}
@@ -921,6 +938,8 @@ export default function VentaGeneralV2Screen({ navigation }) {
       style={[
         styles.selectionCardRow,
         index % 2 === 1 && styles.gridRowAlt,
+        index % 2 === 1 &&
+          theme.isDarkMode && { backgroundColor: theme.colors.rowAlt },
       ]}
     >
       {/* Fila 1: Modalidad y Contador de Jugadas */}
@@ -948,12 +967,17 @@ export default function VentaGeneralV2Screen({ navigation }) {
   );
 
   return (
-    <Provider>
+    <Provider theme={paperTheme}>
       <View style={{ flex: 1 }}>
         {loading && (
           <TouchableWithoutFeedback onPress={() => {}}>
-            <View style={styles.loadingOverlay}>
-              <ActivityIndicator size="large" color={theme.primary} />
+            <View
+              style={[
+                styles.loadingOverlay,
+                theme.isDarkMode && { backgroundColor: theme.colors.backdrop },
+              ]}
+            >
+              <ActivityIndicator size="large" color={theme.accentText} />
             </View>
           </TouchableWithoutFeedback>
         )}
@@ -983,7 +1007,11 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       <Text
                         style={[
                           styles.summarySorteoText,
-                          !selectedSorteo && { color: "#94A3B8" },
+                          !selectedSorteo && {
+                            color: theme.isDarkMode
+                              ? theme.colors.placeholder
+                              : "#94A3B8",
+                          },
                         ]}
                         numberOfLines={1}
                       >
@@ -1016,15 +1044,21 @@ export default function VentaGeneralV2Screen({ navigation }) {
                               size={12}
                               color={
                                 countdownText === "Cerrado"
-                                  ? "#DC2626"
-                                  : "#B45309"
+                                  ? theme.isDarkMode
+                                    ? "#F87171"
+                                    : "#DC2626"
+                                  : theme.isDarkMode
+                                    ? "#FBBF24"
+                                    : "#B45309"
                               }
                             />
                             <Text
                               style={[
                                 styles.summaryTimerText,
                                 countdownText === "Cerrado" && {
-                                  color: "#DC2626",
+                                  color: theme.isDarkMode
+                                    ? "#F87171"
+                                    : "#DC2626",
                                 },
                               ]}
                               numberOfLines={1}
@@ -1037,7 +1071,15 @@ export default function VentaGeneralV2Screen({ navigation }) {
                     </View>
 
                     <View style={styles.summaryEditBadge}>
-                      <MaterialIcons name="edit" size={15} color="#475569" />
+                      <MaterialIcons
+                        name="edit"
+                        size={15}
+                        color={
+                          theme.isDarkMode
+                            ? theme.colors.textSecondary
+                            : "#475569"
+                        }
+                      />
                     </View>
                   </Pressable>
 
@@ -1054,7 +1096,9 @@ export default function VentaGeneralV2Screen({ navigation }) {
                               styles.modalityPill,
                               active && {
                                 backgroundColor: theme.primary,
-                                borderColor: theme.primary,
+                                borderColor: theme.isDarkMode
+                                  ? theme.colors.borderStrong
+                                  : theme.primary,
                               },
                             ]}
                             activeOpacity={0.75}
@@ -1085,7 +1129,11 @@ export default function VentaGeneralV2Screen({ navigation }) {
                         <Text
                           style={[
                             styles.selectorValue,
-                            !selectedSorteo?.name && { color: "#94A3B8" },
+                            !selectedSorteo?.name && {
+                              color: theme.isDarkMode
+                                ? theme.colors.placeholder
+                                : "#94A3B8",
+                            },
                           ]}
                           numberOfLines={1}
                         >
@@ -1095,7 +1143,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       <MaterialIcons
                         name="arrow-drop-down"
                         size={24}
-                        color="#64748B"
+                        color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                       />
                     </Pressable>
 
@@ -1103,6 +1151,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       <View style={{ flex: 1 }}>
                         <DatePickerWeb
                           value={fecha}
+                          label="FECHA"
                           isDropdown={true}
                           onChange={(date) => {
                             if (date) {
@@ -1130,7 +1179,9 @@ export default function VentaGeneralV2Screen({ navigation }) {
                           <MaterialIcons
                             name="calendar-today"
                             size={18}
-                            color="#64748B"
+                            color={
+                              theme.isDarkMode ? theme.colors.icon : "#64748B"
+                            }
                           />
                         </Pressable>
 
@@ -1165,7 +1216,11 @@ export default function VentaGeneralV2Screen({ navigation }) {
                             <Text
                               style={[
                                 styles.selectorValue,
-                                !activeSelectedDraw && { color: "#94A3B8" },
+                                !activeSelectedDraw && {
+                                  color: theme.isDarkMode
+                                    ? theme.colors.placeholder
+                                    : "#94A3B8",
+                                },
                                 { flexShrink: 1 },
                               ]}
                               numberOfLines={1}
@@ -1184,7 +1239,9 @@ export default function VentaGeneralV2Screen({ navigation }) {
                                 <MaterialIcons
                                   name="timer"
                                   size={11}
-                                  color="#B45309"
+                                  color={
+                                    theme.isDarkMode ? "#FBBF24" : "#B45309"
+                                  }
                                 />
                                 <Text style={styles.countdownBadgeText}>
                                   {countdownText}
@@ -1196,7 +1253,9 @@ export default function VentaGeneralV2Screen({ navigation }) {
                         <MaterialIcons
                           name="arrow-drop-down"
                           size={24}
-                          color="#64748B"
+                          color={
+                            theme.isDarkMode ? theme.colors.icon : "#64748B"
+                          }
                         />
                       </Pressable>
                     </View>
@@ -1213,7 +1272,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       <MaterialIcons
                         name="expand-less"
                         size={18}
-                        color="#64748B"
+                        color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                       />
                     </TouchableOpacity>
                   )}
@@ -1231,7 +1290,9 @@ export default function VentaGeneralV2Screen({ navigation }) {
                               styles.modalityPill,
                               active && {
                                 backgroundColor: theme.primary,
-                                borderColor: theme.primary,
+                                borderColor: theme.isDarkMode
+                                  ? theme.colors.borderStrong
+                                  : theme.primary,
                               },
                             ]}
                             activeOpacity={0.75}
@@ -1269,7 +1330,9 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       <Text
                         style={[
                           styles.summaryValueDark,
-                          ventaExtrasTotal > 0 && { color: "#1B8755" },
+                          ventaExtrasTotal > 0 && {
+                            color: theme.isDarkMode ? "#4ADE80" : "#1B8755",
+                          },
                         ]}
                       >
                         ₡{ventaExtrasTotal.toLocaleString()}
@@ -1295,7 +1358,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       <Text
                         style={[
                           styles.summaryValueDark,
-                          { color: theme.primary },
+                          { color: theme.accentText },
                         ]}
                       >
                         {gameType === "TIEMPOS_V2"
@@ -1339,10 +1402,8 @@ export default function VentaGeneralV2Screen({ navigation }) {
                       style={[
                         styles.tableHeaderRow,
                         {
-                          backgroundColor: theme?.secondary || "#F8FAFC",
-                          borderBottomColor: theme?.isDarkSecondary
-                            ? "rgba(255, 255, 255, 0.12)"
-                            : "#E2E8F0",
+                          backgroundColor: theme?.primary || "#1B8755",
+                          borderBottomColor: "rgba(255, 255, 255, 0.12)",
                         },
                       ]}
                     >
@@ -1405,7 +1466,11 @@ export default function VentaGeneralV2Screen({ navigation }) {
                           <MaterialIcons
                             name="grid-on"
                             size={38}
-                            color="#CBD5E1"
+                            color={
+                              theme.isDarkMode
+                                ? theme.colors.borderStrong
+                                : "#CBD5E1"
+                            }
                           />
                           <Text style={styles.emptyTableTitle}>
                             Sin datos para mostrar
@@ -1426,10 +1491,8 @@ export default function VentaGeneralV2Screen({ navigation }) {
                         {
                           justifyContent: "space-between",
                           paddingHorizontal: 14,
-                          backgroundColor: theme?.secondary || "#F8FAFC",
-                          borderBottomColor: theme?.isDarkSecondary
-                            ? "rgba(255, 255, 255, 0.12)"
-                            : "#E2E8F0",
+                          backgroundColor: theme?.primary || "#1B8755",
+                          borderBottomColor: "rgba(255, 255, 255, 0.12)",
                         },
                       ]}
                     >
@@ -1468,7 +1531,11 @@ export default function VentaGeneralV2Screen({ navigation }) {
                           <MaterialIcons
                             name="format-list-bulleted"
                             size={38}
-                            color="#CBD5E1"
+                            color={
+                              theme.isDarkMode
+                                ? theme.colors.borderStrong
+                                : "#CBD5E1"
+                            }
                           />
                           <Text style={styles.emptyTableTitle}>
                             Sin selecciones vendidas
@@ -1492,7 +1559,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
 
             <View style={styles.totalTextGroup}>
               <Text style={styles.totalLabel}>TOTAL:</Text>
-              <Text style={[styles.totalValue, { color: theme.primary }]}>
+              <Text style={[styles.totalValue, { color: theme.accentText }]}>
                 ₡{Number(montoTotal || 0).toLocaleString()}
               </Text>
             </View>
@@ -1545,7 +1612,7 @@ export default function VentaGeneralV2Screen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F8FAFC",

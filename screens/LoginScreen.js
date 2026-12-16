@@ -1,31 +1,69 @@
+import React, { useState, useRef } from "react";
 import {
   View,
   TextInput,
   Text,
   StyleSheet,
   Image,
-  Pressable,
+  TouchableOpacity,
   ActivityIndicator,
-  TouchableWithoutFeedback,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform,
+  useWindowDimensions,
 } from "react-native";
-import React, { useState } from "react";
-import { useAuth } from "../context/AuthContext";
-import { useSnackbar } from "../context/SnackbarContext"; // Ajusta el path
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Constants from "expo-constants";
+import { useAuth } from "../context/AuthContext";
+import { useSnackbar } from "../context/SnackbarContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
+
+const ASIDE_POINTS = [
+  {
+    label: "Ventas",
+    value: "Tiempos, Monazos y Lotto",
+  },
+  {
+    label: "Premios",
+    value: "Consulta y pago rápido",
+  },
+  {
+    label: "Historial",
+    value: "Resumen y tickets al instante",
+  },
+];
 
 export default function LoginScreen({ navigation }) {
   const { login, saveTicketProfile } = useAuth();
+  const { showSnackbar } = useSnackbar();
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+
+  const isDesktop = width >= 900;
+  const apkVersion =
+    Constants.manifest?.version || Constants.expoConfig?.version || "";
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [focusedField, setFocusedField] = useState(null);
   const [loading, setLoading] = useState(false);
-  const { showSnackbar } = useSnackbar();
+
+  const passwordInputRef = useRef(null);
 
   const getStoredUUID = async () => {
     return "uuid";
   };
 
-  const loginUser = async ({ username, password, imei, apkVersion }) => {
+  const loginUser = async ({
+    username: user,
+    password: pwd,
+    imei,
+    apkVersion: version,
+  }) => {
     try {
       const response = await fetch("https://auth.tiempos.website/auth/login", {
         method: "POST",
@@ -33,7 +71,12 @@ export default function LoginScreen({ navigation }) {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ username, password, imei, apkVersion }),
+        body: JSON.stringify({
+          username: user,
+          password: pwd,
+          imei,
+          apkVersion: version,
+        }),
       });
 
       const data = await response.json();
@@ -42,7 +85,6 @@ export default function LoginScreen({ navigation }) {
         return null;
       }
 
-      // Verifica si hay datos válidos
       if (response.ok && data && Object.keys(data).length > 0) {
         return data;
       } else {
@@ -56,21 +98,25 @@ export default function LoginScreen({ navigation }) {
   };
 
   const handleLogin = async () => {
-    setLoading(true); // Mostrar loader
+    if (loading) return;
 
-    const apkVersion =
-      Constants.manifest?.version || Constants.expoConfig?.version;
+    if (!username.trim() || !password) {
+      showSnackbar("Ingrese su usuario y contraseña", 3);
+      return;
+    }
+
+    setLoading(true);
+
     const imei = await getStoredUUID();
 
     const result = await loginUser({
-      username: username,
+      username,
       password,
-      imei: imei, // Puedes obtenerlo con expo-device si es real
-      apkVersion: apkVersion,
+      imei,
+      apkVersion,
     });
 
     if (result) {
-      // ✅ Obtener ticketProfile usando el ID del usuario antes de entrar a Home
       const userId = result.id || result.userId;
       try {
         const settingBackendURL = result.settings?.find?.(
@@ -122,145 +168,490 @@ export default function LoginScreen({ navigation }) {
       }
 
       setLoading(false);
-      await login(result, username, password); // guarda los datos globalmente e inicia sesión
+      await login(result, username, password);
     } else {
       setLoading(false);
-      //Alert.alert("Error", "Usuario o contraseña incorrectos");
       showSnackbar("Usuario o contraseña incorrectos", 3);
     }
   };
 
+  const asideBackground = theme.isDarkSecondary
+    ? theme.secondary
+    : theme.primary;
+  const asideDividerColor = theme.isDarkSecondary
+    ? "rgba(255, 255, 255, 0.14)"
+    : "rgba(255, 255, 255, 0.24)";
+  const asideMutedColor = theme.isDarkSecondary
+    ? "rgba(255, 255, 255, 0.64)"
+    : "rgba(255, 255, 255, 0.78)";
+
+  const getInputContainerStyle = (fieldName) => {
+    const isFocused = focusedField === fieldName;
+    const focusColor = theme.isDarkMode ? theme.accentText : theme.primary;
+    return [
+      styles.inputWrapper,
+      theme.isDarkMode && { backgroundColor: theme.colors.inputBg },
+      isFocused && {
+        borderColor: focusColor,
+        ...(Platform.OS === "web"
+          ? {
+              boxShadow: theme.isDarkMode
+                ? "0 0 0 3px rgba(228, 228, 231, 0.16)"
+                : `0 0 0 3px ${theme.primary}26`,
+            }
+          : {}),
+      },
+      loading && styles.inputDisabled,
+    ];
+  };
+
+  const footerText = apkVersion
+    ? `Tiempos · Manejo de sorteos · v${apkVersion}`
+    : "Tiempos · Manejo de sorteos";
+
   return (
-    <View style={styles.container}>
-      {loading && (
-        <TouchableWithoutFeedback onPress={() => {}}>
-          <View
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: "rgba(0,0,0,0.4)",
-              justifyContent: "center",
-              alignItems: "center",
-              zIndex: 9999, // asegurarse de que esté encima de todo
-            }}
-          >
-            <ActivityIndicator size="large" color="#fff" />
+    <View style={[styles.root, isDesktop && styles.rootDesktop]}>
+      {/* Panel izquierdo / vista principal móvil */}
+      <KeyboardAvoidingView
+        style={styles.leftPane}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={[
+            styles.leftPaneScroll,
+            isDesktop
+              ? styles.leftPaneScrollDesktop
+              : {
+                  paddingTop: Math.max(insets.top + 20, 44),
+                  paddingBottom: Math.max(insets.bottom + 18, 22),
+                  paddingHorizontal: 22,
+                },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {/* Marca superior izquierda */}
+          <View style={styles.brandBar}>
+            <Image
+              source={require("./../assets/ic_launcherv2_foreground.png")}
+              resizeMode="contain"
+              style={styles.brandLogo}
+            />
+            <Text style={styles.brandTitle}>Tiempos</Text>
           </View>
-        </TouchableWithoutFeedback>
-      )}
 
-      <View style={styles.containerLogo}>
-        <Text style={styles.title}>TIEMPOS</Text>
-        <Image
-          source={require("./../assets/ic_launcherv2_foreground.png")}
-          style={styles.image}
-        />
-      </View>
+          {/* Bloque de formulario */}
+          <View
+            style={[
+              styles.formWrapper,
+              isDesktop ? styles.formWrapperDesktop : styles.formWrapperMobile,
+            ]}
+          >
+            <View style={styles.formFieldsBlock}>
+              <Text style={styles.heading}>Ingresar</Text>
+              <Text style={styles.subtitle}>
+                Use su usuario de{" "}
+                <Text style={styles.subtitleStrong}>Tiempos</Text>.
+              </Text>
 
-      <View style={styles.form}>
-        <TextInput
-          placeholder="Usuario"
-          style={styles.input}
-          value={username}
-          onChangeText={setUsername}
-        />
-        <TextInput
-          placeholder="Contraseña"
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
-        <Pressable
-          onPress={handleLogin}
-          style={({ pressed }) => [
-            styles.button,
-            pressed && styles.buttonPressed, // cambia estilo cuando se presiona
+              {/* Campo Usuario */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Usuario</Text>
+                <View style={getInputContainerStyle("username")}>
+                  <TextInput
+                    style={styles.textInput}
+                    value={username}
+                    onChangeText={setUsername}
+                    onFocus={() => setFocusedField("username")}
+                    onBlur={() =>
+                      setFocusedField((prev) =>
+                        prev === "username" ? null : prev,
+                      )
+                    }
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="username"
+                    textContentType="username"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    editable={!loading}
+                    onSubmitEditing={() => passwordInputRef.current?.focus()}
+                    accessibilityLabel="Usuario"
+                  />
+                </View>
+              </View>
+
+              {/* Campo Contraseña */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Contraseña</Text>
+                <View style={getInputContainerStyle("password")}>
+                  <TextInput
+                    ref={passwordInputRef}
+                    style={styles.textInput}
+                    value={password}
+                    onChangeText={setPassword}
+                    onFocus={() => setFocusedField("password")}
+                    onBlur={() =>
+                      setFocusedField((prev) =>
+                        prev === "password" ? null : prev,
+                      )
+                    }
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="current-password"
+                    textContentType="password"
+                    returnKeyType="done"
+                    editable={!loading}
+                    onSubmitEditing={handleLogin}
+                    accessibilityLabel="Contraseña"
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    disabled={loading}
+                    style={styles.visibilityBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      showPassword ? "Ocultar contraseña" : "Mostrar contraseña"
+                    }
+                  >
+                    <MaterialIcons
+                      name={showPassword ? "visibility-off" : "visibility"}
+                      size={20}
+                      color={
+                        focusedField === "password"
+                          ? theme.accentText
+                          : theme.isDarkMode
+                            ? theme.colors.icon
+                            : "#64748B"
+                      }
+                    />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+
+            {/* Botón principal y acción secundaria */}
+            <View
+              style={[
+                styles.actionsBlock,
+                isDesktop
+                  ? styles.actionsBlockDesktop
+                  : styles.actionsBlockMobile,
+              ]}
+            >
+              <TouchableOpacity
+                onPress={handleLogin}
+                disabled={loading}
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityLabel="Ingresar"
+                style={[
+                  styles.submitButton,
+                  !isDesktop && styles.submitButtonMobile,
+                  { backgroundColor: theme.primary },
+                  theme.isDarkMode && {
+                    borderWidth: 1,
+                    borderColor: theme.colors.borderStrong,
+                  },
+                  loading && styles.submitButtonLoading,
+                ]}
+              >
+                {loading ? (
+                  <>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.submitButtonText}>Ingresando...</Text>
+                  </>
+                ) : (
+                  <Text style={styles.submitButtonText}>Ingresar</Text>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => navigation.navigate("ResetPassword")}
+                disabled={loading}
+                activeOpacity={0.7}
+                style={styles.resetLinkBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Restablecer contraseña"
+              >
+                <Text
+                  style={[styles.resetLinkText, { color: theme.accentText }]}
+                >
+                  Restablecer contraseña
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Pie de página */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>{footerText}</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Panel derecho editorial (solo pantallas amplias >= 900px) */}
+      {isDesktop && (
+        <View
+          style={[
+            styles.asidePane,
+            { backgroundColor: asideBackground },
+            theme.isDarkMode && {
+              borderLeftWidth: 1,
+              borderLeftColor: theme.colors.border,
+            },
           ]}
         >
-          <Text style={styles.buttonText}>INICIAR SESIÓN</Text>
-        </Pressable>
-        <Pressable onPress={() => navigation.navigate("ResetPassword")}>
-          <Text
-            style={{
-              marginTop: 15,
-              color: "#4CAF50",
-              textAlign: "center",
-              minWidth: 300,
-            }}
-          >
-            Restablecer Contraseña
-          </Text>
-        </Pressable>
-      </View>
+          <View style={styles.asideContent}>
+            <View
+              style={[
+                styles.asideAccentBar,
+                {
+                  backgroundColor: theme.isDarkMode
+                    ? "rgba(255, 255, 255, 0.28)"
+                    : theme.isDarkSecondary
+                      ? theme.primary
+                      : "rgba(255, 255, 255, 0.35)",
+                },
+              ]}
+            />
+            <Text style={styles.asideHeadline}>
+              Ventas, premios y sorteos del día en un solo lugar.
+            </Text>
+
+            <View
+              style={[
+                styles.asidePointsRow,
+                { borderTopColor: asideDividerColor },
+              ]}
+            >
+              {ASIDE_POINTS.map((point) => (
+                <View key={point.label} style={styles.asidePointCol}>
+                  <Text
+                    style={[styles.asidePointLabel, { color: asideMutedColor }]}
+                  >
+                    {point.label}
+                  </Text>
+                  <Text style={styles.asidePointValue}>{point.value}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
+const baseStyles = StyleSheet.create({
+  root: {
     flex: 1,
-    backgroundColor: "white",
-    justifyContent: "center",
-    alignItems: "center", // Centra el contenido horizontalmente
-    padding: 20,
+    backgroundColor: "#FFFFFF",
+    flexDirection: "column",
   },
-  containerLogo: {
-    backgroundColor: "white",
-    justifyContent: "center",
+  rootDesktop: {
+    flexDirection: "row",
+  },
+  leftPane: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  leftPaneScroll: {
+    flexGrow: 1,
+    justifyContent: "space-between",
+  },
+  leftPaneScrollDesktop: {
+    paddingVertical: 40,
+    paddingHorizontal: 64,
+  },
+  brandBar: {
+    flexDirection: "row",
     alignItems: "center",
-    marginBottom: 40,
-    height: "170",
+    gap: 10,
   },
-  form: {
+  brandLogo: {
+    width: 38,
+    height: 38,
+  },
+  brandTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#0F172A",
+    letterSpacing: 0.2,
+  },
+  formWrapper: {
     width: "100%",
-    maxWidth: 600, // 👈 clave para web
-    paddingHorizontal: 20, // Espaciado interno
-    alignItems: "center", // Asegura que los elementos estén centrados en el formulario
+    maxWidth: 380,
+    alignSelf: "center",
   },
-  input: {
-    borderColor: "#ccc",
-    padding: 12,
-    marginBottom: 16,
-    //borderRadius: 8,
-    //borderWidth: 1,
-    borderBottomWidth: 1,
-    width: "100%", // 🧠 hace que el input se adapte al contenedor
-    maxWidth: 400, // 💻 previene que sea muy ancho en pantallas grandes
-    fontSize: 16,
-    //outlineStyle: "none", // ✅ importante para Web (quita el borde azul feo)
-  },
-  title: {
-    fontSize: 34,
-    textAlign: "center",
-    color: "#4CAF50",
-    fontFamily: "sans-serif-light",
-  },
-  image: {
+  formWrapperDesktop: {
+    flex: 1,
     justifyContent: "center",
-    marginTop: 0, // Da un pequeño margen entre el texto y la imagen
-    width: 190, // Ancho de la imagen
-    height: 95, // Alto de la imagen
-    resizeMode: "contain", // Ajusta la imagen para que se vea bien dentro del contenedor
+    paddingVertical: 24,
   },
-  button: {
-    backgroundColor: "#4CAF50",
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 3,
+  formWrapperMobile: {
+    flex: 1,
+    marginTop: 40,
+    justifyContent: "space-between",
+  },
+  formFieldsBlock: {
     width: "100%",
-    maxWidth: 400,
   },
-  buttonPressed: {
-    backgroundColor: "#2e8532",
+  heading: {
+    fontSize: 28,
+    fontWeight: "800",
+    color: "#0F172A",
+    letterSpacing: -0.4,
+    marginBottom: 4,
   },
-  buttonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "bold",
-    textAlign: "center", // ← centra el texto dentro del botón
+  subtitle: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#64748B",
+    marginBottom: 22,
+  },
+  subtitleStrong: {
+    fontWeight: "700",
+    color: "#334155",
+  },
+  fieldGroup: {
+    marginBottom: 14,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+    marginBottom: 6,
+  },
+  inputWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    height: 44,
+    minHeight: 44,
+  },
+  inputDisabled: {
+    opacity: 0.6,
+    backgroundColor: "#F8FAFC",
+  },
+  textInput: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#0F172A",
+    paddingVertical: 0,
+    backgroundColor: "transparent",
+    minWidth: 0,
+    ...(Platform.OS === "web" ? { outlineStyle: "none" } : {}),
+  },
+  visibilityBtn: {
+    padding: 4,
+    marginLeft: 6,
+    borderRadius: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  actionsBlock: {
+    width: "100%",
+  },
+  actionsBlockDesktop: {
+    marginTop: 10,
+  },
+  actionsBlockMobile: {
+    marginTop: 28,
+  },
+  submitButton: {
+    width: "100%",
+    height: 44,
+    borderRadius: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  submitButtonMobile: {
+    height: 48,
+  },
+  submitButtonLoading: {
+    opacity: 0.85,
+  },
+  submitButtonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: 0.3,
+  },
+  resetLinkBtn: {
+    marginTop: 14,
+    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? { cursor: "pointer" } : {}),
+  },
+  resetLinkText: {
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.1,
+  },
+  footer: {
+    paddingTop: 24,
+    alignItems: "center",
+  },
+  footerText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: "#64748B",
+    textAlign: "center",
+  },
+  asidePane: {
+    flex: 1,
+    justifyContent: "flex-end",
+    padding: 56,
+  },
+  asideContent: {
+    width: "100%",
+    maxWidth: 520,
+    gap: 24,
+  },
+  asideAccentBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+  },
+  asideHeadline: {
+    fontSize: 30,
+    fontWeight: "700",
+    lineHeight: 38,
+    letterSpacing: -0.5,
+    color: "#FFFFFF",
+  },
+  asidePointsRow: {
+    flexDirection: "row",
+    borderTopWidth: 1,
+    paddingTop: 20,
+    gap: 18,
+  },
+  asidePointCol: {
+    flex: 1,
+  },
+  asidePointLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 4,
+  },
+  asidePointValue: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#FFFFFF",
+    lineHeight: 18,
   },
 });

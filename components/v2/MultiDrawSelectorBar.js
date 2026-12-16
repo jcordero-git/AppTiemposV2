@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Platform, ScrollView } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 
 function formatDrawShort(draw, idx) {
   if (!draw) return `#${idx + 1}`;
@@ -38,6 +39,9 @@ export default function MultiDrawSelectorBar({
   onOpenDrawModal,
   primaryColor = "#1B8755",
 }) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
+
   if (!selectedSorteo?.multiDraw?.enabled) return null;
 
   const maxAllowed = Math.min(
@@ -71,7 +75,11 @@ export default function MultiDrawSelectorBar({
   return (
     <View style={styles.barContainer}>
       <View style={styles.leftLabelWrap}>
-        <MaterialIcons name="dynamic-feed" size={14} color="#64748B" />
+        <MaterialIcons
+          name="dynamic-feed"
+          size={14}
+          color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+        />
         <Text style={styles.barLabel}>EDICIONES:</Text>
       </View>
 
@@ -91,8 +99,8 @@ export default function MultiDrawSelectorBar({
               style={[
                 styles.drawPill,
                 isSelected && {
-                  backgroundColor: primaryColor,
-                  borderColor: primaryColor,
+                  backgroundColor: theme.isDarkMode ? "#2E2E38" : primaryColor,
+                  borderColor: theme.isDarkMode ? "#525262" : primaryColor,
                 },
               ]}
             >
@@ -119,20 +127,34 @@ export default function MultiDrawSelectorBar({
             styles.drawPill,
             styles.calendarPill,
             selectedDrawIds.length > 1 && {
-              backgroundColor: `${primaryColor}15`,
-              borderColor: primaryColor,
+              backgroundColor: theme.isDarkMode
+                ? theme.accentTint
+                : `${primaryColor}15`,
+              borderColor: theme.isDarkMode
+                ? theme.colors.borderStrong
+                : primaryColor,
             },
           ]}
         >
           <MaterialIcons
             name="date-range"
             size={13}
-            color={selectedDrawIds.length > 1 ? primaryColor : "#475569"}
+            color={
+              selectedDrawIds.length > 1
+                ? theme.isDarkMode
+                  ? theme.accentText
+                  : primaryColor
+                : theme.isDarkMode
+                  ? theme.colors.icon
+                  : "#475569"
+            }
           />
           <Text
             style={[
               styles.drawPillText,
-              selectedDrawIds.length > 1 && { color: primaryColor },
+              selectedDrawIds.length > 1 && {
+                color: theme.isDarkMode ? theme.accentText : primaryColor,
+              },
             ]}
           >
             {selectedDrawIds.length}/{maxAllowed}
@@ -143,7 +165,7 @@ export default function MultiDrawSelectorBar({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   barContainer: {
     flexDirection: "row",
     alignItems: "center",

@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import {
   isDrawOpen,
   filterOpenDraws,
@@ -80,8 +80,10 @@ export default function CopiarTiqueteV2Modal({
   onConfirmCopy,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const {
     sorteos: contextSorteos = [],
@@ -370,7 +372,7 @@ export default function CopiarTiqueteV2Modal({
       {/* Resumen del tiquete origen */}
       {ticketInfo && (
         <View style={styles.summaryBanner}>
-          <MaterialIcons name="content-copy" size={18} color={primaryColor} />
+          <MaterialIcons name="content-copy" size={18} color={accentColor} />
           <View style={{ flex: 1 }}>
             <Text style={styles.summaryTitle} numberOfLines={1}>
               {ticketInfo.code
@@ -392,6 +394,7 @@ export default function CopiarTiqueteV2Modal({
         {Platform.OS === "web" ? (
           <DatePickerWeb
             value={targetDate}
+            label=""
             isDropdown={true}
             leftPosition={false}
             onChange={handleDateChange}
@@ -406,7 +409,11 @@ export default function CopiarTiqueteV2Modal({
                 {formatDateDisplay(targetDate)}
               </Text>
             </View>
-            <MaterialIcons name="calendar-today" size={18} color="#475569" />
+            <MaterialIcons
+              name="calendar-today"
+              size={18}
+              color={theme.isDarkMode ? theme.colors.icon : "#475569"}
+            />
           </Pressable>
         )}
       </View>
@@ -427,7 +434,9 @@ export default function CopiarTiqueteV2Modal({
                   styles.sorteoChip,
                   isSelected && {
                     backgroundColor: primaryColor,
-                    borderColor: primaryColor,
+                    borderColor: theme.isDarkMode
+                      ? theme.colors.borderStrong
+                      : primaryColor,
                   },
                   !isOpenOnDay && !isSelected && styles.sorteoChipClosed,
                 ]}
@@ -436,7 +445,12 @@ export default function CopiarTiqueteV2Modal({
                   style={[
                     styles.sorteoChipName,
                     isSelected && { color: "#FFFFFF" },
-                    !isOpenOnDay && !isSelected && { color: "#64748B" },
+                    !isOpenOnDay &&
+                      !isSelected && {
+                        color: theme.isDarkMode
+                          ? theme.colors.textMuted
+                          : "#64748B",
+                      },
                   ]}
                   numberOfLines={1}
                 >
@@ -467,14 +481,18 @@ export default function CopiarTiqueteV2Modal({
         </Text>
         {loadingDraws ? (
           <View style={styles.emptyBox}>
-            <ActivityIndicator size="small" color={primaryColor} />
+            <ActivityIndicator size="small" color={accentColor} />
             <Text style={styles.emptyBoxText}>
               Consultando ediciones disponibles...
             </Text>
           </View>
         ) : openDrawsForTarget.length === 0 ? (
           <View style={styles.emptyBoxWarning}>
-            <MaterialIcons name="event-busy" size={22} color="#B45309" />
+            <MaterialIcons
+              name="event-busy"
+              size={22}
+              color={theme.isDarkMode ? "#FBBF24" : "#B45309"}
+            />
             <Text style={styles.emptyBoxWarningText}>
               No hay ediciones abiertas para{" "}
               {selectedTargetSorteo?.name || "este sorteo"} en la fecha{" "}
@@ -497,8 +515,12 @@ export default function CopiarTiqueteV2Modal({
                   style={[
                     styles.drawRowCard,
                     isSelected && {
-                      borderColor: primaryColor,
-                      backgroundColor: `${primaryColor}10`,
+                      borderColor: theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor,
+                      backgroundColor: theme.isDarkMode
+                        ? theme.accentTint
+                        : `${primaryColor}10`,
                     },
                   ]}
                 >
@@ -509,14 +531,20 @@ export default function CopiarTiqueteV2Modal({
                         : "radio-button-unchecked"
                     }
                     size={22}
-                    color={isSelected ? primaryColor : "#94A3B8"}
+                    color={
+                      isSelected
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.textMuted
+                          : "#94A3B8"
+                    }
                   />
                   <View style={{ flex: 1 }}>
                     <Text
                       style={[
                         styles.drawRowTitle,
                         isSelected && {
-                          color: primaryColor,
+                          color: accentColor,
                           fontWeight: "700",
                         },
                       ]}
@@ -564,6 +592,10 @@ export default function CopiarTiqueteV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -584,16 +616,30 @@ export default function CopiarTiqueteV2Modal({
         >
           <Dialog.Content style={{ paddingBottom: 4 }}>
             <View style={styles.webHeaderRow}>
-              <View
-                style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
+              <View style={styles.headerLeft}>
+                <View
+                  style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
+                >
+                  <MaterialIcons
+                    name="content-copy"
+                    size={20}
+                    color={accentColor}
+                  />
+                </View>
+                <Text style={styles.webTitle}>{titleText}</Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
               >
                 <MaterialIcons
-                  name="content-copy"
-                  size={20}
-                  color={primaryColor}
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                 />
-              </View>
-              <Text style={styles.webTitle}>{titleText}</Text>
+              </TouchableOpacity>
             </View>
 
             {renderBodyContent()}
@@ -601,17 +647,24 @@ export default function CopiarTiqueteV2Modal({
 
           <Dialog.Actions>
             <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              onPress={onClose}
-            >
-              CANCELAR
-            </Button>
-            <Button
               mode="contained"
-              buttonColor={canConfirm ? "#0F172A" : "#CBD5E1"}
-              textColor={canConfirm ? "#FFFFFF" : "#64748B"}
-              style={{ borderRadius: 8, marginBottom: 10, marginLeft: 8 }}
+              buttonColor={
+                canConfirm
+                  ? theme.isDarkMode
+                    ? "#2B2B34"
+                    : "#0F172A"
+                  : theme.isDarkMode
+                    ? theme.colors.surfaceMuted
+                    : "#CBD5E1"
+              }
+              textColor={
+                canConfirm
+                  ? "#FFFFFF"
+                  : theme.isDarkMode
+                    ? theme.colors.textMuted
+                    : "#64748B"
+              }
+              style={{ borderRadius: 8, marginBottom: 10 }}
               onPress={handleConfirm}
               disabled={!canConfirm}
             >
@@ -652,17 +705,21 @@ export default function CopiarTiqueteV2Modal({
                 <MaterialIcons
                   name="content-copy"
                   size={18}
-                  color={primaryColor}
+                  color={accentColor}
                 />
               </View>
               <Text style={styles.mobileTitle}>{titleText}</Text>
             </View>
             <TouchableOpacity
               onPress={handleClose}
-              style={styles.closeBtn}
+              style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -673,17 +730,17 @@ export default function CopiarTiqueteV2Modal({
           {/* Botones de Acción */}
           <View style={styles.footerRow}>
             <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={handleClose}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.cancelBtnText}>Cancelar</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
               style={[
                 styles.confirmBtn,
-                { backgroundColor: canConfirm ? "#0F172A" : "#CBD5E1" },
+                {
+                  backgroundColor: canConfirm
+                    ? theme.isDarkMode
+                      ? "#2B2B34"
+                      : "#0F172A"
+                    : theme.isDarkMode
+                      ? theme.colors.surfaceMuted
+                      : "#CBD5E1",
+                },
               ]}
               disabled={!canConfirm}
               onPress={handleConfirm}
@@ -692,12 +749,22 @@ export default function CopiarTiqueteV2Modal({
               <MaterialIcons
                 name="content-copy"
                 size={16}
-                color={canConfirm ? "#FFFFFF" : "#64748B"}
+                color={
+                  canConfirm
+                    ? "#FFFFFF"
+                    : theme.isDarkMode
+                      ? theme.colors.textMuted
+                      : "#64748B"
+                }
               />
               <Text
                 style={[
                   styles.confirmBtnText,
-                  !canConfirm && { color: "#64748B" },
+                  !canConfirm && {
+                    color: theme.isDarkMode
+                      ? theme.colors.textMuted
+                      : "#64748B",
+                  },
                 ]}
               >
                 Copiar Jugadas
@@ -712,7 +779,7 @@ export default function CopiarTiqueteV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -727,6 +794,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
     marginBottom: 12,
   },
@@ -795,13 +863,13 @@ const styles = StyleSheet.create({
     color: "#0F172A",
     letterSpacing: 0.3,
   },
-  closeBtn: {
+  closeButton: {
     width: 32,
     height: 32,
     borderRadius: 8,
     backgroundColor: "#F1F5F9",
-    alignItems: "center",
     justifyContent: "center",
+    alignItems: "center",
   },
   divider: {
     height: 1,

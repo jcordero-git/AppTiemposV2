@@ -13,18 +13,23 @@ import {
   Alert,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import PrinterUtils from "../utils/print/printerUtils";
 import { useSnackbar } from "../context/SnackbarContext"; // Ajusta el path
 
 export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const [printerItems, setPrinterItems] = useState([]);
   const scanningRef = useRef(false);
   const { showSnackbar, showConfirm } = useSnackbar();
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
   const primaryColor = theme?.primary || "#2563EB";
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode
+    ? theme.accentTint
+    : `${primaryColor}18`;
 
   useEffect(() => {
     if (Platform.OS !== "web" && visible) {
@@ -164,7 +169,9 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
 
           <View style={styles.headerRow}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <MaterialIcons name="bluetooth-searching" size={20} color={primaryColor} />
+              <View style={[styles.iconCircle, { backgroundColor: iconBgColor }]}>
+                <MaterialIcons name="bluetooth-searching" size={20} color={accentColor} />
+              </View>
               <Text style={styles.title}>IMPRESORAS DISPONIBLES</Text>
             </View>
             <TouchableOpacity
@@ -172,9 +179,14 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
                 stopScan();
                 onClose();
               }}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.closeButton}
+              activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={20} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -191,7 +203,11 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                  <MaterialIcons name="print" size={20} color="#64748B" />
+                  <MaterialIcons
+                    name="print"
+                    size={20}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                   <View>
                     <Text style={styles.itemName}>
                       {item.name || "Impresora sin nombre"}
@@ -199,20 +215,34 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
                     <Text style={styles.itemId}>{item.id}</Text>
                   </View>
                 </View>
-                <MaterialIcons name="chevron-right" size={20} color="#94A3B8" />
+                <MaterialIcons
+                  name="chevron-right"
+                  size={20}
+                  color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+                />
               </TouchableOpacity>
             )}
             ListEmptyComponent={
               <View style={{ paddingVertical: 24, alignItems: "center" }}>
                 {scanningRef.current ? (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <ActivityIndicator size="small" color={primaryColor} />
-                    <Text style={{ color: "#64748B", fontSize: 14 }}>
+                    <ActivityIndicator size="small" color={accentColor} />
+                    <Text
+                      style={{
+                        color: theme.isDarkMode ? theme.colors.textSecondary : "#64748B",
+                        fontSize: 14,
+                      }}
+                    >
                       Buscando impresoras cercanas...
                     </Text>
                   </View>
                 ) : (
-                  <Text style={{ color: "#94A3B8", fontSize: 14 }}>
+                  <Text
+                    style={{
+                      color: theme.isDarkMode ? theme.colors.textMuted : "#94A3B8",
+                      fontSize: 14,
+                    }}
+                  >
                     No se encontraron impresoras
                   </Text>
                 )}
@@ -225,10 +255,10 @@ export default function PrinterSelectorModal({ visible, onClose, onSelect }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
   },
   overlayWeb: {
     justifyContent: "center",
@@ -285,6 +315,21 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: "#E2E8F0",
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  iconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: "center",
+    alignItems: "center",
   },
   title: {
     fontSize: 15,

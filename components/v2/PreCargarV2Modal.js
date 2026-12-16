@@ -17,7 +17,7 @@ import {
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useCameraPermissions, CameraView } from "expo-camera";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useKeypad, KeypadModalDock } from "../../context/KeypadContext";
 import { getKeypadHeight } from "./NumericKeypadV2";
 
@@ -28,8 +28,10 @@ export default function PreCargarV2Modal({
   loading = false,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { width, height } = useWindowDimensions();
   const isWeb = width > 710;
@@ -199,6 +201,10 @@ export default function PreCargarV2Modal({
           onDismiss={handleClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -221,16 +227,16 @@ export default function PreCargarV2Modal({
             },
           ]}
         >
-          <Dialog.Content style={{ paddingHorizontal: 20, paddingTop: 16 }}>
+          <Dialog.Content>
             <View style={styles.webHeaderRow}>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <View style={styles.headerLeft}>
                 <View
                   style={[
                     styles.iconCircle,
                     { backgroundColor: iconBgColor },
                   ]}
                 >
-                  <MaterialIcons name="qr-code-scanner" size={19} color={primaryColor} />
+                  <MaterialIcons name="qr-code-scanner" size={20} color={accentColor} />
                 </View>
                 <Text style={styles.webTitle}>PRE-CARGAR TIQUETE</Text>
               </View>
@@ -238,14 +244,29 @@ export default function PreCargarV2Modal({
                 onPress={handleClose}
                 disabled={loading}
                 style={styles.closeButton}
+                activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={20} color="#64748B" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
               </TouchableOpacity>
             </View>
 
             <View style={styles.infoBanner}>
-              <MaterialIcons name="auto-fix-high" size={18} color="#2563EB" style={{ marginRight: 8, marginTop: 2 }} />
-              <Text style={styles.infoBannerText}>
+              <MaterialIcons
+                name="auto-fix-high"
+                size={18}
+                color={theme.isDarkMode ? "#60A5FA" : "#2563EB"}
+                style={{ marginRight: 8, marginTop: 2 }}
+              />
+              <Text
+                style={[
+                  styles.infoBannerText,
+                  theme.isDarkMode && { color: "#93C5FD" },
+                ]}
+              >
                 Ingrese el código o escanee el código de barras. Las jugadas se precargarán automáticamente en la próxima edición abierta.
               </Text>
             </View>
@@ -255,7 +276,9 @@ export default function PreCargarV2Modal({
                 <TextInput
                   ref={webInputRef}
                   placeholder="CÓDIGO O REFERENCIA"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={
+                    theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                  }
                   showSoftInputOnFocus={false}
                   inputMode="none"
                   value={codigo}
@@ -271,7 +294,7 @@ export default function PreCargarV2Modal({
                   returnKeyType="done"
                   style={[
                     styles.webInput,
-                    isFocused && { borderColor: primaryColor },
+                    isFocused && { borderColor: accentColor },
                   ]}
                   onFocus={() => {
                     setIsFocused(true);
@@ -298,7 +321,11 @@ export default function PreCargarV2Modal({
                     }}
                     style={styles.webClearBtn}
                   >
-                    <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+                    <MaterialIcons
+                      name="cancel"
+                      size={18}
+                      color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+                    />
                   </TouchableOpacity>
                 )}
               </View>
@@ -310,11 +337,17 @@ export default function PreCargarV2Modal({
                     marginLeft: 8,
                     borderRadius: 8,
                     borderWidth: 1.5,
-                    borderColor: "#CBD5E1",
+                    borderColor: theme.isDarkMode
+                      ? theme.colors.borderStrong
+                      : "#CBD5E1",
                     backgroundColor:
                       isKeypadVisible && activeFieldId === "precargar_codigo"
-                        ? "#E2E8F0"
-                        : "#FFFFFF",
+                        ? theme.isDarkMode
+                          ? theme.colors.surfaceMuted
+                          : "#E2E8F0"
+                        : theme.isDarkMode
+                          ? theme.colors.surfaceSubtle
+                          : "#FFFFFF",
                   }}
                   onPress={() =>
                     toggleKeypad({
@@ -334,8 +367,10 @@ export default function PreCargarV2Modal({
                     size={20}
                     color={
                       isKeypadVisible && activeFieldId === "precargar_codigo"
-                        ? primaryColor
-                        : "#64748B"
+                        ? accentColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -343,23 +378,15 @@ export default function PreCargarV2Modal({
             </View>
           </Dialog.Content>
 
-          <Dialog.Actions style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-            <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              disabled={loading}
-              onPress={handleClose}
-            >
-              CERRAR
-            </Button>
+          <Dialog.Actions style={{ paddingHorizontal: 20, paddingBottom: 14 }}>
             <Button
               mode="contained"
-              buttonColor="#0F172A"
+              buttonColor={theme.isDarkMode ? "#2B2B34" : "#0F172A"}
               textColor="#FFFFFF"
               loading={loading}
               disabled={!codigo.trim() || loading}
               onPress={handleConfirm}
-              style={{ borderRadius: 8, paddingHorizontal: 8, marginBottom: 10, marginLeft: 8 }}
+              style={{ borderRadius: 8, paddingHorizontal: 8, marginBottom: 4 }}
             >
               CARGAR
             </Button>
@@ -396,7 +423,7 @@ export default function PreCargarV2Modal({
             <View style={styles.mobileHeaderRow}>
               <View style={styles.headerLeft}>
                 <View style={[styles.iconCircle, { backgroundColor: iconBgColor }]}>
-                  <MaterialIcons name="qr-code-scanner" size={19} color={primaryColor} />
+                  <MaterialIcons name="qr-code-scanner" size={19} color={accentColor} />
                 </View>
                 <Text style={styles.mobileTitle}>PRE-CARGAR TIQUETE</Text>
               </View>
@@ -409,7 +436,7 @@ export default function PreCargarV2Modal({
                     activeOpacity={0.7}
                     accessibilityLabel="Escanear con cámara"
                   >
-                    <MaterialIcons name="camera-alt" size={18} color={primaryColor} />
+                    <MaterialIcons name="camera-alt" size={18} color={accentColor} />
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
@@ -418,7 +445,11 @@ export default function PreCargarV2Modal({
                   style={styles.closeButton}
                   activeOpacity={0.7}
                 >
-                  <MaterialIcons name="close" size={18} color="#64748B" />
+                  <MaterialIcons
+                    name="close"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                 </TouchableOpacity>
               </View>
             </View>
@@ -427,8 +458,18 @@ export default function PreCargarV2Modal({
 
             {/* Banner explicativo */}
             <View style={styles.infoBanner}>
-              <MaterialIcons name="auto-fix-high" size={17} color="#2563EB" style={{ marginRight: 6, marginTop: 1 }} />
-              <Text style={styles.infoBannerText}>
+              <MaterialIcons
+                name="auto-fix-high"
+                size={17}
+                color={theme.isDarkMode ? "#60A5FA" : "#2563EB"}
+                style={{ marginRight: 6, marginTop: 1 }}
+              />
+              <Text
+                style={[
+                  styles.infoBannerText,
+                  theme.isDarkMode && { color: "#93C5FD" },
+                ]}
+              >
                 Las jugadas se precargarán en la próxima edición abierta del sorteo correspondiente.
               </Text>
             </View>
@@ -438,13 +479,15 @@ export default function PreCargarV2Modal({
               <View
                 style={[
                   styles.inputContainer,
-                  isFocused && { borderColor: primaryColor },
+                  isFocused && { borderColor: accentColor },
                 ]}
               >
                 <TextInput
                   ref={mobileInputRef}
                   placeholder="CÓDIGO O REFERENCIA"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={
+                    theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                  }
                   showSoftInputOnFocus={false}
                   inputMode="none"
                   value={codigo}
@@ -483,7 +526,11 @@ export default function PreCargarV2Modal({
                     style={styles.clearButton}
                     activeOpacity={0.7}
                   >
-                    <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+                    <MaterialIcons
+                      name="cancel"
+                      size={18}
+                      color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+                    />
                   </TouchableOpacity>
                 )}
               </View>
@@ -492,7 +539,7 @@ export default function PreCargarV2Modal({
                 <TouchableOpacity
                   style={[
                     styles.confirmActionButton,
-                    { backgroundColor: "#0F172A" },
+                    { backgroundColor: theme.isDarkMode ? "#2B2B34" : "#0F172A" },
                     (!codigo.trim() || loading) && styles.disabledActionBtn,
                   ]}
                   disabled={!codigo.trim() || loading}
@@ -581,7 +628,7 @@ export default function PreCargarV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -597,13 +644,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 8,
+    marginBottom: 12,
   },
   webTitle: {
-    marginLeft: 10,
     fontWeight: "bold",
     color: "#0F172A",
-    fontSize: 16,
+    fontSize: 17,
     letterSpacing: 0.3,
   },
   webInput: {
@@ -635,7 +681,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
   },
   modalCardMobile: {
     width: "100%",
@@ -660,6 +706,7 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
   },
   headerRight: {
     flexDirection: "row",
@@ -678,11 +725,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   mobileTitle: {
-    marginLeft: 10,
     fontWeight: "bold",
     color: "#0F172A",
-    fontSize: 16,
-    letterSpacing: 0.2,
+    fontSize: 17,
+    letterSpacing: 0.3,
   },
   scannerButton: {
     width: 32,

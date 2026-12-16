@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useTour } from "../../context/TourContext";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import ShowcaseSpotlight from "../showcase/ShowcaseSpotlight";
 import { navigateToDrawerScreen } from "../../navigation/mainNavigator";
 
@@ -62,6 +62,7 @@ const FastKey = React.memo(function FastKey({
   hitSlop,
   accessibilityLabel,
 }) {
+  const styles = useThemedStyles(baseStyles);
   const onTriggerRef = useRef(onTrigger);
   useEffect(() => {
     onTriggerRef.current = onTrigger;
@@ -158,15 +159,21 @@ function NumericKeypadV2({
   style,
 }) {
   const { width, height } = useWindowDimensions();
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const isWeb = width > 710;
   const keyHeight = getKeypadKeyHeight(height, isWeb);
   const keyHeightStyle = { height: keyHeight, minHeight: keyHeight };
   const rowStyle = [styles.row, !isWeb && styles.rowMobile];
+  const activePrimaryBg = theme.isDarkMode ? "#383846" : primaryColor;
+  const activePrimaryBorder = theme.isDarkMode
+    ? { borderWidth: 1, borderColor: "#525262" }
+    : null;
+  const disabledPrimaryBg = theme.isDarkMode ? "#26262E" : "#475569";
 
   const [currentMode, setCurrentMode] = useState(mode);
   const [isSymbolsMode, setIsSymbolsMode] = useState(false);
 
-  const { theme } = useTheme();
   const { isStepPending, markStepCompleted } = useTour();
   const amountsToggleRef = useRef(null);
   const [amountsSpotlightVisible, setAmountsSpotlightVisible] = useState(false);
@@ -344,7 +351,8 @@ function NumericKeypadV2({
             styles.keyBtn,
             keyHeightStyle,
             styles.enterBtn,
-            { backgroundColor: disabled ? "#475569" : primaryColor },
+            { backgroundColor: disabled ? disabledPrimaryBg : activePrimaryBg },
+            !disabled && activePrimaryBorder,
           ]}
         >
           <MaterialIcons name="keyboard-return" size={18} color="#FFFFFF" />
@@ -404,8 +412,12 @@ function NumericKeypadV2({
                 keyHeightStyle,
                 styles.modeSwitchBtn,
                 isAmountsMode && {
-                  backgroundColor: disabled ? "#475569" : primaryColor,
-                  borderColor: disabled ? "#475569" : primaryColor,
+                  backgroundColor: disabled ? disabledPrimaryBg : activePrimaryBg,
+                  borderColor: disabled
+                    ? disabledPrimaryBg
+                    : theme.isDarkMode
+                      ? "#525262"
+                      : primaryColor,
                 },
                 disabled && styles.disabledBtn,
               ]}
@@ -485,7 +497,8 @@ function NumericKeypadV2({
                 keyHeightStyle,
                 styles.specialKey,
                 styles.capsLockedBtn,
-                { backgroundColor: disabled ? "#475569" : primaryColor },
+                { backgroundColor: disabled ? disabledPrimaryBg : activePrimaryBg },
+                !disabled && activePrimaryBorder,
               ]}
               accessibilityLabel="Mayúsculas bloqueadas"
             >
@@ -571,7 +584,12 @@ function NumericKeypadV2({
               styles.keyBtn,
               keyHeightStyle,
               styles.enterBtn,
-              { flex: 2.0, paddingHorizontal: 4, backgroundColor: disabled ? "#475569" : primaryColor },
+              {
+                flex: 2.0,
+                paddingHorizontal: 4,
+                backgroundColor: disabled ? disabledPrimaryBg : activePrimaryBg,
+              },
+              !disabled && activePrimaryBorder,
             ]}
           >
             <MaterialIcons name="keyboard-return" size={16} color="#FFFFFF" />
@@ -613,7 +631,11 @@ function NumericKeypadV2({
             hitSlop={{ top: 8, bottom: 8, left: 16, right: 16 }}
             accessibilityLabel="Ocultar teclado"
           >
-            <MaterialIcons name="keyboard-hide" size={18} color="#94A3B8" />
+            <MaterialIcons
+              name="keyboard-hide"
+              size={18}
+              color={theme.isDarkMode ? theme.colors.icon : "#94A3B8"}
+            />
           </FastKey>
         </View>
       )}
@@ -647,7 +669,7 @@ function NumericKeypadV2({
 
 export default React.memo(NumericKeypadV2);
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     width: "100%",
     gap: 6,

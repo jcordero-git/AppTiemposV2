@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { filterOpenDraws, isDrawOpen, useV2Catalog } from "../../context/V2CatalogContext";
 import mFechaSeleccionada from "../../models/mFechaSeleccionadaSingleton";
 
@@ -39,6 +39,27 @@ const GAME_TYPE_META = {
     bg: "#ECFDF5",
     text: "#047857",
     border: "#A7F3D0",
+  },
+};
+
+const GAME_TYPE_META_DARK = {
+  TIEMPOS_V2: {
+    label: "TIEMPOS",
+    bg: "rgba(59, 130, 246, 0.16)",
+    text: "#60A5FA",
+    border: "rgba(59, 130, 246, 0.35)",
+  },
+  MONAZOS: {
+    label: "3 MONAZOS",
+    bg: "rgba(245, 158, 11, 0.16)",
+    text: "#FBBF24",
+    border: "rgba(245, 158, 11, 0.35)",
+  },
+  LOTTO: {
+    label: "LOTTO",
+    bg: "rgba(34, 197, 94, 0.14)",
+    text: "#34D399",
+    border: "rgba(34, 197, 94, 0.35)",
   },
 };
 
@@ -132,9 +153,11 @@ export default function SorteoSelectorV2Modal({
   selectedDate = null,
   draws: drawsProp = null,
 }) {
-  const { theme } = useTheme();
+  const { theme, desktopDrawerOffset = 0 } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const {
     sorteos: contextSorteos = [],
@@ -376,7 +399,7 @@ export default function SorteoSelectorV2Modal({
     if (loadingCatalog || loadingDraws) {
       return (
         <View style={styles.emptyContainer}>
-          <ActivityIndicator size="small" color={primaryColor} />
+          <ActivityIndicator size="small" color={accentColor} />
           <Text style={styles.emptyText}>Cargando sorteos...</Text>
         </View>
       );
@@ -387,13 +410,21 @@ export default function SorteoSelectorV2Modal({
         <MaterialIcons
           name={hasCatalogError ? "error-outline" : "event-busy"}
           size={42}
-          color={hasCatalogError ? "#EF4444" : "#CBD5E1"}
+          color={
+            hasCatalogError
+              ? theme.isDarkMode
+                ? "#F87171"
+                : "#EF4444"
+              : theme.isDarkMode
+                ? theme.colors.borderStrong
+                : "#CBD5E1"
+          }
         />
         <Text
           style={[
             styles.emptyText,
             hasCatalogError && {
-              color: "#DC2626",
+              color: theme.isDarkMode ? "#F87171" : "#DC2626",
               fontWeight: "600",
               textAlign: "center",
               marginHorizontal: 16,
@@ -408,21 +439,21 @@ export default function SorteoSelectorV2Modal({
         {!showAll && Array.isArray(sorteos) && sorteos.length > 0 && !hasCatalogError && (
           <TouchableOpacity
             onPress={() => setShowAll(true)}
-            style={[styles.retryButton, { borderColor: primaryColor }]}
+            style={[styles.retryButton, { borderColor: accentColor }]}
             activeOpacity={0.75}
           >
-            <Text style={[styles.retryText, { color: primaryColor }]}>
+            <Text style={[styles.retryText, { color: accentColor }]}>
               Ver sorteos cerrados (Todos)
             </Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity
           onPress={() => refreshCatalog && refreshCatalog(true)}
-          style={[styles.retryButton, { borderColor: primaryColor, marginTop: 8 }]}
+          style={[styles.retryButton, { borderColor: accentColor, marginTop: 8 }]}
           activeOpacity={0.75}
         >
-          <MaterialIcons name="refresh" size={16} color={primaryColor} />
-          <Text style={[styles.retryText, { color: primaryColor }]}>
+          <MaterialIcons name="refresh" size={16} color={accentColor} />
+          <Text style={[styles.retryText, { color: accentColor }]}>
             Reintentar
           </Text>
         </TouchableOpacity>
@@ -432,7 +463,8 @@ export default function SorteoSelectorV2Modal({
 
   const renderSorteoItem = ({ item }) => {
     const isSelected = selectedSorteo?.id === item.id;
-    const meta = GAME_TYPE_META[item.gameType] || GAME_TYPE_META.TIEMPOS_V2;
+    const metaMap = theme.isDarkMode ? GAME_TYPE_META_DARK : GAME_TYPE_META;
+    const meta = metaMap[item.gameType] || metaMap.TIEMPOS_V2;
 
     const betTypes = Array.isArray(item.betTypes) ? item.betTypes : [];
     const allExtras = betTypes.flatMap((b) => (Array.isArray(b.extras) ? b.extras : []));
@@ -451,8 +483,18 @@ export default function SorteoSelectorV2Modal({
         style={[
           styles.sorteoRowCard,
           isSelected && {
-            backgroundColor: isOpen ? primaryColor : "#475569",
-            borderColor: isOpen ? primaryColor : "#334155",
+            backgroundColor: isOpen
+              ? primaryColor
+              : theme.isDarkMode
+                ? "#32323D"
+                : "#475569",
+            borderColor: isOpen
+              ? theme.isDarkMode
+                ? theme.colors.borderStrong
+                : primaryColor
+              : theme.isDarkMode
+                ? "#474757"
+                : "#334155",
           },
           !isOpen && !isSelected && styles.sorteoRowCardClosed,
         ]}
@@ -614,6 +656,10 @@ export default function SorteoSelectorV2Modal({
                 style={[
                   styles.featureChip,
                   styles.chipMultiDraw,
+                  theme.isDarkMode &&
+                    !isSelected && {
+                      borderColor: "rgba(168, 85, 247, 0.35)",
+                    },
                   isSelected && {
                     backgroundColor: "rgba(255,255,255,0.20)",
                     borderColor: "rgba(255,255,255,0.40)",
@@ -663,13 +709,23 @@ export default function SorteoSelectorV2Modal({
             <View
               style={[
                 styles.selectedCircle,
-                !isOpen && { backgroundColor: "#FFFFFF" },
+                !isOpen && {
+                  backgroundColor: theme.isDarkMode
+                    ? theme.colors.surface
+                    : "#FFFFFF",
+                },
               ]}
             >
               <MaterialIcons
                 name="check"
                 size={15}
-                color={isOpen ? primaryColor : "#475569"}
+                color={
+                  theme.isDarkMode
+                    ? theme.accentText
+                    : isOpen
+                      ? primaryColor
+                      : "#475569"
+                }
               />
             </View>
           ) : isOpen ? (
@@ -678,7 +734,14 @@ export default function SorteoSelectorV2Modal({
             <View
               style={[
                 styles.unselectedCircle,
-                { borderColor: "#CBD5E1", backgroundColor: "#F1F5F9" },
+                {
+                  borderColor: theme.isDarkMode
+                    ? theme.colors.borderStrong
+                    : "#CBD5E1",
+                  backgroundColor: theme.isDarkMode
+                    ? theme.colors.surfaceSubtle
+                    : "#F1F5F9",
+                },
               ]}
             />
           )}
@@ -703,11 +766,15 @@ export default function SorteoSelectorV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
-              left: 0,
+              left: desktopDrawerOffset,
               top: dialogTop,
-              width: 420,
+              width: Math.min(420, Math.max(300, width - desktopDrawerOffset - 40)),
               maxHeight: dialogMaxH,
               marginTop: 0,
               marginBottom: 0,
@@ -730,13 +797,13 @@ export default function SorteoSelectorV2Modal({
                     { backgroundColor: iconBgColor },
                   ]}
                 >
-                  <MaterialIcons name="event" size={20} color={primaryColor} />
+                  <MaterialIcons name="event" size={20} color={accentColor} />
                 </View>
                 <Text style={styles.webTitle}>
                   SORTEOS{formattedHeaderDate ? ` • ${formattedHeaderDate}` : ""}
                 </Text>
                 {(loadingCatalog || loadingDraws) && (
-                  <ActivityIndicator size="small" color={primaryColor} style={{ marginLeft: 6 }} />
+                  <ActivityIndicator size="small" color={accentColor} style={{ marginLeft: 6 }} />
                 )}
               </View>
 
@@ -744,7 +811,10 @@ export default function SorteoSelectorV2Modal({
                 <Switch
                   value={showAll}
                   onValueChange={setShowAll}
-                  trackColor={{ false: "#CBD5E1", true: primaryColor }}
+                  trackColor={{
+                    false: theme.isDarkMode ? "#383844" : "#CBD5E1",
+                    true: theme.isDarkMode ? "#4B4B5C" : primaryColor,
+                  }}
                   thumbColor="#FFFFFF"
                 />
                 <TouchableOpacity
@@ -752,7 +822,11 @@ export default function SorteoSelectorV2Modal({
                   style={[styles.closeButton, { marginLeft: 10 }]}
                   activeOpacity={0.7}
                 >
-                  <MaterialIcons name="close" size={18} color="#64748B" />
+                  <MaterialIcons
+                    name="close"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                 </TouchableOpacity>
               </View>
             </View>
@@ -805,13 +879,13 @@ export default function SorteoSelectorV2Modal({
               <View
                 style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
               >
-                <MaterialIcons name="event" size={19} color={primaryColor} />
+                <MaterialIcons name="event" size={19} color={accentColor} />
               </View>
               <Text style={styles.mobileTitle} numberOfLines={1}>
                 SORTEOS{formattedHeaderDate ? ` • ${formattedHeaderDate}` : ""}
               </Text>
               {(loadingCatalog || loadingDraws) && (
-                <ActivityIndicator size="small" color={primaryColor} style={{ marginLeft: 6 }} />
+                <ActivityIndicator size="small" color={accentColor} style={{ marginLeft: 6 }} />
               )}
             </View>
 
@@ -820,7 +894,10 @@ export default function SorteoSelectorV2Modal({
                 <Switch
                   value={showAll}
                   onValueChange={setShowAll}
-                  trackColor={{ false: "#CBD5E1", true: primaryColor }}
+                  trackColor={{
+                    false: theme.isDarkMode ? "#383844" : "#CBD5E1",
+                    true: theme.isDarkMode ? "#4B4B5C" : primaryColor,
+                  }}
                   thumbColor="#FFFFFF"
                 />
               </View>
@@ -830,7 +907,11 @@ export default function SorteoSelectorV2Modal({
                 style={styles.closeButton}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
               </TouchableOpacity>
             </View>
           </View>
@@ -862,7 +943,7 @@ export default function SorteoSelectorV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,

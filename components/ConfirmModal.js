@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 
 let ReactDOM = null;
 if (Platform.OS === "web") {
@@ -38,6 +38,7 @@ export default function ConfirmModal({
   position = "bottom", // "top" | "bottom"
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
 
   const { width, height } = useWindowDimensions();
@@ -135,33 +136,45 @@ export default function ConfirmModal({
       <View style={styles.webOverlay}>
         <Pressable style={styles.webBackdrop} onPress={onClose} />
         <View style={styles.webCard}>
-          <View style={styles.webHeaderRow}>
-            <View
-              style={[
-                styles.iconCircle,
-                {
-                  backgroundColor: `${confirmColor}18`,
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                },
-              ]}
-            >
-              <MaterialIcons name={icon} size={22} color={confirmColor} />
+          <View style={[styles.webHeaderRow, { justifyContent: "space-between" }]}>
+            <View style={styles.headerLeft}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: `${confirmColor}18`,
+                  },
+                ]}
+              >
+                <MaterialIcons name={icon} size={20} color={confirmColor} />
+              </View>
+              <Text style={styles.webTitle}>{title}</Text>
             </View>
-            <Text style={styles.webTitle}>{title}</Text>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeButton}
+              activeOpacity={0.7}
+            >
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
+            </TouchableOpacity>
           </View>
 
           <Text style={styles.messageText}>{message}</Text>
 
           <View style={styles.webActionsRow}>
-            <TouchableOpacity
-              style={styles.cancelBtnWeb}
-              onPress={onClose}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelBtnWebText}>{cancelText}</Text>
-            </TouchableOpacity>
+            {String(cancelText || "").trim().toUpperCase() !== "CERRAR" && (
+              <TouchableOpacity
+                style={styles.cancelBtnWeb}
+                onPress={onClose}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.cancelBtnWebText}>{cancelText}</Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={[styles.confirmBtnWeb, { backgroundColor: confirmColor }]}
@@ -239,7 +252,11 @@ export default function ConfirmModal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -272,7 +289,7 @@ export default function ConfirmModal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   webOverlay: {
     ...StyleSheet.absoluteFillObject,
     ...(Platform.OS === "web" && {
@@ -284,7 +301,7 @@ const styles = StyleSheet.create({
       width: "100vw",
       height: "100vh",
     }),
-    backgroundColor: "rgba(15, 23, 42, 0.4)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-start",
     alignItems: "flex-end",
     zIndex: 99999999,

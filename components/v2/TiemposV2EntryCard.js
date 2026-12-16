@@ -17,6 +17,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { hasAllDistinctDigits } from "../../utils/v2/v2Combinatorics";
 import { resolveDrumBallAppearance } from "../../utils/v2/reventadosDrumUtils";
@@ -51,6 +52,8 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
   },
   ref,
 ) {
+  const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const { showSnackbar } = useSnackbar();
   const { width } = useWindowDimensions();
   const isWeb = isWebProp !== undefined ? isWebProp : width > 710;
@@ -773,7 +776,11 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
               hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               accessibilityLabel={clearLabel}
             >
-              <MaterialIcons name="cancel" size={17} color="#94A3B8" />
+              <MaterialIcons
+                name="cancel"
+                size={17}
+                color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+              />
             </TouchableOpacity>
           )}
           <TouchableOpacity
@@ -791,8 +798,12 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
               size={18}
               color={
                 keypadVisible && activeField === fieldKey
-                  ? primaryColor
-                  : "#64748B"
+                  ? theme.isDarkMode
+                    ? theme.accentText
+                    : primaryColor
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#64748B"
               }
             />
           </TouchableOpacity>
@@ -808,7 +819,11 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityLabel={clearLabel}
         >
-          <MaterialIcons name="cancel" size={18} color="#94A3B8" />
+          <MaterialIcons
+            name="cancel"
+            size={18}
+            color={theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"}
+          />
         </TouchableOpacity>
       );
     }
@@ -832,7 +847,11 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
           onPress={handleClosedCardPress}
           style={styles.closedDrawBanner}
         >
-          <MaterialIcons name="lock" size={14} color="#DC2626" />
+          <MaterialIcons
+            name="lock"
+            size={14}
+            color={theme.isDarkMode ? "#F87171" : "#DC2626"}
+          />
           <Text style={styles.closedDrawBannerText}>
             Sorteo / edición cerrado. Seleccione una edición abierta para vender.
           </Text>
@@ -869,8 +888,8 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
               style={[
                 styles.modalityPill,
                 isSelected && {
-                  backgroundColor: primaryColor,
-                  borderColor: primaryColor,
+                  backgroundColor: theme.isDarkMode ? "#2E2E38" : primaryColor,
+                  borderColor: theme.isDarkMode ? "#525262" : primaryColor,
                 },
               ]}
             >
@@ -993,9 +1012,13 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
         <View
           style={[
             styles.montoEmbeddedBox,
+            theme.isDarkMode && !isMontoLocked && { backgroundColor: theme.colors.inputBg },
             isMontoLocked && styles.montoEmbeddedBoxLocked,
             activeField === "monto" &&
-              !isMontoLocked && { borderColor: primaryColor, borderWidth: 2 },
+              !isMontoLocked && {
+                borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+                borderWidth: 2,
+              },
           ]}
         >
           <TouchableOpacity
@@ -1010,7 +1033,15 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
             <MaterialIcons
               name={isMontoLocked ? "lock" : "lock-open"}
               size={18}
-              color={isMontoLocked ? primaryColor : "#64748B"}
+              color={
+                isMontoLocked
+                  ? theme.isDarkMode
+                    ? theme.accentText
+                    : primaryColor
+                  : theme.isDarkMode
+                    ? theme.colors.icon
+                    : "#64748B"
+              }
             />
           </TouchableOpacity>
           <TextInput
@@ -1031,7 +1062,9 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
               setMonto(clean);
             }}
             placeholder="Monto"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={
+              theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+            }
             keyboardType="number-pad"
             returnKeyType={revEnabled && revExtra ? "next" : "done"}
             style={[
@@ -1068,8 +1101,12 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
           style={[
             styles.montoEmbeddedBox,
             { marginLeft: 8 },
+            theme.isDarkMode && !distinctError && { backgroundColor: theme.colors.inputBg },
             distinctError && styles.inputSmallError,
-            activeField === "numero" && { borderColor: primaryColor, borderWidth: 2 },
+            activeField === "numero" && {
+              borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+              borderWidth: 2,
+            },
           ]}
         >
           {activeBetObj?.galloTapado !== false ? (
@@ -1081,7 +1118,11 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityLabel="Gallo Tapado"
             >
-              <MaterialIcons name="casino" size={18} color="#64748B" />
+              <MaterialIcons
+                name="casino"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           ) : (
             <View style={styles.embeddedLockSpacer} pointerEvents="none" />
@@ -1099,7 +1140,9 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
             }}
             onChangeText={handleNumeroChange}
             placeholder={isSingleDigitMode ? "Dígito" : "Número"}
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={
+              theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+            }
             keyboardType="number-pad"
             returnKeyType="done"
             maxLength={isSingleDigitMode ? 1 : 2}
@@ -1140,9 +1183,15 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                 style={[
                   styles.montoEmbeddedBox,
                   { width: "100%" },
+                  theme.isDarkMode &&
+                    !isMontoRevLocked &&
+                    !isRevOverRatio && { backgroundColor: theme.colors.inputBg },
                   isMontoRevLocked && styles.montoEmbeddedBoxLocked,
                   activeField === "montoRev" &&
-                    !isMontoRevLocked && { borderColor: primaryColor, borderWidth: 2 },
+                    !isMontoRevLocked && {
+                      borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+                      borderWidth: 2,
+                    },
                   isRevOverRatio && styles.inputSmallError,
                 ]}
               >
@@ -1158,7 +1207,15 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                   <MaterialIcons
                     name={isMontoRevLocked ? "lock" : "lock-open"}
                     size={18}
-                    color={isMontoRevLocked ? primaryColor : "#64748B"}
+                    color={
+                      isMontoRevLocked
+                        ? theme.isDarkMode
+                          ? theme.accentText
+                          : primaryColor
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
+                    }
                   />
                 </TouchableOpacity>
                 <TextInput
@@ -1178,7 +1235,9 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                     setMontoRev(clean);
                   }}
                   placeholder={`Monto Rev (máx ${revRatio}x)`}
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={
+                    theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                  }
                   keyboardType="number-pad"
                   returnKeyType={megaEnabled && megaExtra ? "next" : "done"}
                   style={[
@@ -1229,6 +1288,10 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                   }}
                   style={[
                     styles.megaModeSwitch,
+                    theme.isDarkMode &&
+                      !megaDifferentNumberMode && {
+                        borderColor: "rgba(168, 85, 247, 0.4)",
+                      },
                     megaDifferentNumberMode && styles.megaModeSwitchCustom,
                   ]}
                 >
@@ -1250,9 +1313,15 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                   style={[
                     styles.montoEmbeddedBox,
                     !megaDifferentNumberMode && { width: "100%" },
+                    theme.isDarkMode &&
+                      !isMontoMegaLocked &&
+                      !isMegaOverRatio && { backgroundColor: theme.colors.inputBg },
                     isMontoMegaLocked && styles.montoEmbeddedBoxLocked,
                     activeField === "montoMega" &&
-                      !isMontoMegaLocked && { borderColor: primaryColor, borderWidth: 2 },
+                      !isMontoMegaLocked && {
+                        borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+                        borderWidth: 2,
+                      },
                     isMegaOverRatio && styles.inputSmallError,
                   ]}
                 >
@@ -1268,7 +1337,15 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                     <MaterialIcons
                       name={isMontoMegaLocked ? "lock" : "lock-open"}
                       size={18}
-                      color={isMontoMegaLocked ? primaryColor : "#64748B"}
+                      color={
+                        isMontoMegaLocked
+                          ? theme.isDarkMode
+                            ? theme.accentText
+                            : primaryColor
+                          : theme.isDarkMode
+                            ? theme.colors.icon
+                            : "#64748B"
+                      }
                     />
                   </TouchableOpacity>
                   <TextInput
@@ -1288,7 +1365,9 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                       setMontoMega(clean);
                     }}
                     placeholder="Monto Mega"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={
+                      theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                    }
                     keyboardType="number-pad"
                     returnKeyType={megaDifferentNumberMode ? "next" : "done"}
                     style={[
@@ -1327,7 +1406,11 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                       style={[
                         styles.montoEmbeddedBox,
                         { marginLeft: 8, maxWidth: 110 },
-                        activeField === "megaNumber" && { borderColor: primaryColor, borderWidth: 2 },
+                        theme.isDarkMode && { backgroundColor: theme.colors.inputBg },
+                        activeField === "megaNumber" && {
+                          borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+                          borderWidth: 2,
+                        },
                       ]}
                     >
                       <TextInput
@@ -1365,7 +1448,13 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                           hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                           accessibilityLabel="Limpiar número mega"
                         >
-                          <MaterialIcons name="cancel" size={17} color="#94A3B8" />
+                          <MaterialIcons
+                            name="cancel"
+                            size={17}
+                            color={
+                              theme.isDarkMode ? theme.colors.textMuted : "#94A3B8"
+                            }
+                          />
                         </TouchableOpacity>
                       )}
                       <TouchableOpacity
@@ -1383,8 +1472,12 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                           size={18}
                           color={
                             keypadVisible && activeField === "megaNumber"
-                              ? primaryColor
-                              : "#64748B"
+                              ? theme.isDarkMode
+                                ? theme.accentText
+                                : primaryColor
+                              : theme.isDarkMode
+                                ? theme.colors.icon
+                                : "#64748B"
                           }
                         />
                       </TouchableOpacity>
@@ -1411,8 +1504,15 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
                       style={[
                         styles.inputSmall,
                         styles.inputSmallMega,
+                        theme.isDarkMode && {
+                          color: "#DDD6FE",
+                          borderColor: "rgba(168, 85, 247, 0.45)",
+                        },
                         { marginLeft: 8, maxWidth: 90, textAlign: "center", fontWeight: "900", letterSpacing: 1.5 },
-                        activeField === "megaNumber" && { borderColor: primaryColor, borderWidth: 2 },
+                        activeField === "megaNumber" && {
+                          borderColor: theme.isDarkMode ? theme.accentText : primaryColor,
+                          borderWidth: 2,
+                        },
                       ]}
                     />
                   )
@@ -1430,7 +1530,7 @@ const TiemposV2EntryCard = forwardRef(function TiemposV2EntryCard(
 
 export default TiemposV2EntryCard;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   entryCard: {
     backgroundColor: "#ffffff",
     borderRadius: 12,

@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { isDrawOpen, filterOpenDraws, useV2Catalog } from "../../context/V2CatalogContext";
 import { getServerNow } from "../../utils/v2/gamesApiClient";
 
@@ -104,9 +104,11 @@ export default function EdicionSelectorV2Modal({
   draws: drawsProp = null,
   allowMultiSelect = true,
 }) {
-  const { theme } = useTheme();
+  const { theme, desktopDrawerOffset = 0 } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = propPrimaryColor || theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const {
     sorteos = [],
@@ -372,7 +374,7 @@ export default function EdicionSelectorV2Modal({
               {selectedSorteo?.name || "Sorteo"} • {formattedHeaderDate}
             </Text>
             {loadingCatalog || loadingDraws ? (
-              <ActivityIndicator size="small" color={primaryColor} />
+              <ActivityIndicator size="small" color={accentColor} />
             ) : null}
           </View>
           <Text style={styles.hintText}>
@@ -396,7 +398,11 @@ export default function EdicionSelectorV2Modal({
       >
         {displayedDraws.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <MaterialIcons name="event-busy" size={38} color="#CBD5E1" />
+            <MaterialIcons
+              name="event-busy"
+              size={38}
+              color={theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"}
+            />
             <Text style={styles.emptyText}>
               {!selectedSorteo
                 ? "No hay un sorteo seleccionado o el servidor no tiene sorteos creados."
@@ -407,10 +413,10 @@ export default function EdicionSelectorV2Modal({
             {!showAll && allDrawsForDate.length > 0 && (
               <TouchableOpacity
                 onPress={() => setShowAll(true)}
-                style={[styles.retryButton, { borderColor: primaryColor }]}
+                style={[styles.retryButton, { borderColor: accentColor }]}
                 activeOpacity={0.75}
               >
-                <Text style={[styles.retryText, { color: primaryColor }]}>
+                <Text style={[styles.retryText, { color: accentColor }]}>
                   Ver ediciones cerradas (Todos)
                 </Text>
               </TouchableOpacity>
@@ -433,8 +439,18 @@ export default function EdicionSelectorV2Modal({
                 style={[
                   styles.drawRowCard,
                   isSelected && {
-                    backgroundColor: isOpen ? primaryColor : "#475569",
-                    borderColor: isOpen ? primaryColor : "#334155",
+                    backgroundColor: isOpen
+                      ? primaryColor
+                      : theme.isDarkMode
+                        ? "#32323D"
+                        : "#475569",
+                    borderColor: isOpen
+                      ? theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor
+                      : theme.isDarkMode
+                        ? "#474757"
+                        : "#334155",
                   },
                   !isOpen && !isSelected && styles.drawRowCardClosed,
                 ]}
@@ -448,8 +464,10 @@ export default function EdicionSelectorV2Modal({
                         isSelected
                           ? "#FFFFFF"
                           : isOpen
-                          ? primaryColor
-                          : "#94A3B8"
+                            ? accentColor
+                            : theme.isDarkMode
+                              ? theme.colors.textMuted
+                              : "#94A3B8"
                       }
                       style={styles.drawIconCol}
                     />
@@ -521,13 +539,23 @@ export default function EdicionSelectorV2Modal({
                     <View
                       style={[
                         styles.selectedCircle,
-                        !isOpen && { backgroundColor: "#FFFFFF" },
+                        !isOpen && {
+                          backgroundColor: theme.isDarkMode
+                            ? theme.colors.surface
+                            : "#FFFFFF",
+                        },
                       ]}
                     >
                       <MaterialIcons
                         name="check"
                         size={15}
-                        color={isOpen ? primaryColor : "#475569"}
+                        color={
+                          theme.isDarkMode
+                            ? theme.accentText
+                            : isOpen
+                              ? primaryColor
+                              : "#475569"
+                        }
                       />
                     </View>
                   ) : isOpen ? (
@@ -536,7 +564,14 @@ export default function EdicionSelectorV2Modal({
                     <View
                       style={[
                         styles.unselectedCircle,
-                        { borderColor: "#CBD5E1", backgroundColor: "#F1F5F9" },
+                        {
+                          borderColor: theme.isDarkMode
+                            ? theme.colors.borderStrong
+                            : "#CBD5E1",
+                          backgroundColor: theme.isDarkMode
+                            ? theme.colors.surfaceSubtle
+                            : "#F1F5F9",
+                        },
                       ]}
                     />
                   )}
@@ -565,11 +600,15 @@ export default function EdicionSelectorV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
-              left: 0,
+              left: desktopDrawerOffset,
               top: dialogTop,
-              width: 420,
+              width: Math.min(420, Math.max(300, width - desktopDrawerOffset - 40)),
               maxHeight: dialogMaxH,
               marginTop: 0,
               marginBottom: 0,
@@ -592,7 +631,7 @@ export default function EdicionSelectorV2Modal({
                     { backgroundColor: iconBgColor },
                   ]}
                 >
-                  <MaterialIcons name="schedule" size={20} color={primaryColor} />
+                  <MaterialIcons name="schedule" size={20} color={accentColor} />
                 </View>
                 <Text style={styles.webTitle}>EDICIONES</Text>
               </View>
@@ -601,7 +640,10 @@ export default function EdicionSelectorV2Modal({
                 <Switch
                   value={showAll}
                   onValueChange={setShowAll}
-                  trackColor={{ false: "#CBD5E1", true: primaryColor }}
+                  trackColor={{
+                    false: theme.isDarkMode ? "#383844" : "#CBD5E1",
+                    true: theme.isDarkMode ? "#4B4B5C" : primaryColor,
+                  }}
                   thumbColor="#FFFFFF"
                 />
                 <TouchableOpacity
@@ -609,7 +651,11 @@ export default function EdicionSelectorV2Modal({
                   style={[styles.closeButton, { marginLeft: 10 }]}
                   activeOpacity={0.7}
                 >
-                  <MaterialIcons name="close" size={18} color="#64748B" />
+                  <MaterialIcons
+                    name="close"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                 </TouchableOpacity>
               </View>
             </View>
@@ -646,7 +692,7 @@ export default function EdicionSelectorV2Modal({
               <View
                 style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
               >
-                <MaterialIcons name="schedule" size={19} color={primaryColor} />
+                <MaterialIcons name="schedule" size={19} color={accentColor} />
               </View>
               <Text style={styles.mobileTitle}>EDICIONES</Text>
             </View>
@@ -656,7 +702,10 @@ export default function EdicionSelectorV2Modal({
                 <Switch
                   value={showAll}
                   onValueChange={setShowAll}
-                  trackColor={{ false: "#CBD5E1", true: primaryColor }}
+                  trackColor={{
+                    false: theme.isDarkMode ? "#383844" : "#CBD5E1",
+                    true: theme.isDarkMode ? "#4B4B5C" : primaryColor,
+                  }}
                   thumbColor="#FFFFFF"
                 />
               </View>
@@ -666,7 +715,11 @@ export default function EdicionSelectorV2Modal({
                 style={styles.closeButton}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="close" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
               </TouchableOpacity>
             </View>
           </View>
@@ -682,7 +735,7 @@ export default function EdicionSelectorV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -700,9 +753,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 32,
+    height: 32,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },

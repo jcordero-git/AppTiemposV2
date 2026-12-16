@@ -23,7 +23,7 @@ import { useIsFocused } from "@react-navigation/native";
 import { useSnackbar } from "../context/SnackbarContext";
 
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useKeypad } from "../context/KeypadContext";
 import { getKeypadHeight } from "../components/v2/NumericKeypadV2";
 import { useTour } from "../context/TourContext";
@@ -45,6 +45,8 @@ let crashlytics;
 if (Platform.OS !== "web") {
   crashlytics = require("@react-native-firebase/crashlytics").default;
 }
+
+const PRESERVE_DARK_STYLE_KEYS = ["ticketPaperBox"];
 
 export default function ConfiguracionScreen({ navigation }) {
   const { showSnackbar } = useSnackbar();
@@ -118,6 +120,7 @@ export default function ConfiguracionScreen({ navigation }) {
     logout,
   } = useAuth();
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles, PRESERVE_DARK_STYLE_KEYS);
 
   const ticketProfileRef = useRef(ticketProfile);
   useEffect(() => {
@@ -207,7 +210,13 @@ export default function ConfiguracionScreen({ navigation }) {
   React.useLayoutEffect(() => {
     navigation.setOptions({
       title: "CONFIGURACIÓN",
-      headerStyle: { backgroundColor: theme.primary },
+      headerStyle: {
+        backgroundColor: theme.primary,
+        ...(theme.isDarkMode && {
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.headerBorder,
+        }),
+      },
       headerTintColor: "#fff",
       headerRight: () => (
         <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -582,16 +591,17 @@ export default function ConfiguracionScreen({ navigation }) {
     setHtml(renderEscPosPreviewHTML(model, { printerSize: paperSize }));
   }, [ticketProfile, paperSize]);
 
-  const headerTextColor = useMemo(
-    () => (theme?.isDarkSecondary ? "#ffffff" : "#334155"),
-    [theme?.isDarkSecondary],
-  );
+  const headerTextColor = "#ffffff";
 
   const renderTicketPreviewContent = () => {
     if (!html) {
       return (
         <View style={styles.emptyPreviewContainer}>
-          <MaterialIcons name="receipt-long" size={38} color="#CBD5E1" />
+          <MaterialIcons
+            name="receipt-long"
+            size={38}
+            color={theme.isDarkMode ? theme.colors.borderStrong : "#CBD5E1"}
+          />
           <Text style={styles.emptyPreviewTitle}>Generando vista previa</Text>
         </View>
       );
@@ -698,7 +708,9 @@ export default function ConfiguracionScreen({ navigation }) {
             <TextInput
               ref={ticketTitleRef}
               placeholder="Nombre Tiempos"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={
+                theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+              }
               showSoftInputOnFocus={false}
               inputMode="none"
               style={[styles.textInputFieldEmbedded, { flex: 1 }]}
@@ -761,8 +773,10 @@ export default function ConfiguracionScreen({ navigation }) {
                   size={18}
                   color={
                     isKeypadVisible && activeFieldId === "config_ticketTitle"
-                      ? theme.primary
-                      : "#64748B"
+                      ? theme.accentText
+                      : theme.isDarkMode
+                        ? theme.colors.icon
+                        : "#64748B"
                   }
                 />
               </TouchableOpacity>
@@ -776,7 +790,9 @@ export default function ConfiguracionScreen({ navigation }) {
               <TextInput
                 ref={sellerNameRef}
                 placeholder="Nombre Vendedor"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={
+                  theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                }
                 showSoftInputOnFocus={false}
               inputMode="none"
                 style={[styles.textInputFieldEmbedded, { flex: 1 }]}
@@ -839,8 +855,10 @@ export default function ConfiguracionScreen({ navigation }) {
                     size={18}
                     color={
                       isKeypadVisible && activeFieldId === "config_sellerName"
-                        ? theme.primary
-                        : "#64748B"
+                        ? theme.accentText
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -853,7 +871,9 @@ export default function ConfiguracionScreen({ navigation }) {
               <TextInput
                 ref={phoneNumberRef}
                 placeholder="Teléfono"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={
+                  theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                }
                 keyboardType="phone-pad"
                 showSoftInputOnFocus={false}
               inputMode="none"
@@ -917,8 +937,10 @@ export default function ConfiguracionScreen({ navigation }) {
                     size={18}
                     color={
                       isKeypadVisible && activeFieldId === "config_phoneNumber"
-                        ? theme.primary
-                        : "#64748B"
+                        ? theme.accentText
+                        : theme.isDarkMode
+                          ? theme.colors.icon
+                          : "#64748B"
                     }
                   />
                 </TouchableOpacity>
@@ -932,7 +954,9 @@ export default function ConfiguracionScreen({ navigation }) {
             <TextInput
               ref={ticketFooterRef}
               placeholder="Pie de Tiempo"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={
+                theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+              }
               value={ticketProfile?.ticketFooter || ""}
               multiline={true}
               numberOfLines={3}
@@ -998,8 +1022,10 @@ export default function ConfiguracionScreen({ navigation }) {
                   size={18}
                   color={
                     isKeypadVisible && activeFieldId === "config_ticketFooter"
-                      ? theme.primary
-                      : "#64748B"
+                      ? theme.accentText
+                      : theme.isDarkMode
+                        ? theme.colors.icon
+                        : "#64748B"
                   }
                 />
               </TouchableOpacity>
@@ -1022,7 +1048,11 @@ export default function ConfiguracionScreen({ navigation }) {
               <Text
                 style={[
                   styles.selectorValue,
-                  !ticketProfile?.printerSize && { color: "#94A3B8" },
+                  !ticketProfile?.printerSize && {
+                    color: theme.isDarkMode
+                      ? theme.colors.placeholder
+                      : "#94A3B8",
+                  },
                 ]}
                 numberOfLines={1}
               >
@@ -1034,7 +1064,7 @@ export default function ConfiguracionScreen({ navigation }) {
             <MaterialIcons
               name="arrow-drop-down"
               size={24}
-              color="#64748B"
+              color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
             />
           </Pressable>
         </View>
@@ -1056,8 +1086,17 @@ export default function ConfiguracionScreen({ navigation }) {
               <Text style={styles.switchLabel}>Impresora interna</Text>
               <Switch
                 value={innerPrinter}
-                trackColor={{ false: "#CBD5E1", true: theme.primary }}
-                thumbColor={innerPrinter ? "#fff" : "#f4f3f4"}
+                trackColor={{
+                  false: theme.isDarkMode ? "#2E2E38" : "#CBD5E1",
+                  true: theme.isDarkMode ? "#52525B" : theme.primary,
+                }}
+                thumbColor={
+                  innerPrinter
+                    ? "#fff"
+                    : theme.isDarkMode
+                      ? "#A1A1AA"
+                      : "#f4f3f4"
+                }
                 onValueChange={(val) => {
                   dismissConfigInputsAndKeypad();
                   setInnerPrinter(val);
@@ -1088,7 +1127,9 @@ export default function ConfiguracionScreen({ navigation }) {
                     innerPrinter && styles.inputDisabled,
                   ]}
                   placeholder="Seleccione una impresora"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={
+                    theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"
+                  }
                   value={printerValue}
                   editable={!innerPrinter}
                   onPressIn={() => {
@@ -1137,7 +1178,9 @@ export default function ConfiguracionScreen({ navigation }) {
                   <MaterialIcons
                     name="search"
                     size={20}
-                    color="#475569"
+                    color={
+                      theme.isDarkMode ? theme.colors.textSecondary : "#475569"
+                    }
                   />
                 </TouchableOpacity>
               </View>
@@ -1163,8 +1206,17 @@ export default function ConfiguracionScreen({ navigation }) {
           </Text>
           <Switch
             value={Boolean(ticketProfile?.printBarCode)}
-            trackColor={{ false: "#CBD5E1", true: theme.primary }}
-            thumbColor={ticketProfile?.printBarCode ? "#fff" : "#f4f3f4"}
+            trackColor={{
+              false: theme.isDarkMode ? "#2E2E38" : "#CBD5E1",
+              true: theme.isDarkMode ? "#52525B" : theme.primary,
+            }}
+            thumbColor={
+              ticketProfile?.printBarCode
+                ? "#fff"
+                : theme.isDarkMode
+                  ? "#A1A1AA"
+                  : "#f4f3f4"
+            }
             onValueChange={(val) => {
               dismissConfigInputsAndKeypad();
               setTicketProfile((prev) => ({
@@ -1185,7 +1237,11 @@ export default function ConfiguracionScreen({ navigation }) {
               }}
               activeOpacity={0.75}
             >
-              <MaterialIcons name="receipt-long" size={18} color="#334155" />
+              <MaterialIcons
+                name="receipt-long"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.text : "#334155"}
+              />
               <Text style={styles.actionChipBtnText}>
                 Vista Previa del ticket
               </Text>
@@ -1230,7 +1286,9 @@ export default function ConfiguracionScreen({ navigation }) {
                       styles.keypadModeOptionBtn,
                       selected && {
                         backgroundColor: theme.primary,
-                        borderColor: theme.primary,
+                        borderColor: theme.isDarkMode
+                          ? theme.colors.borderStrong
+                          : theme.primary,
                       },
                     ]}
                     accessibilityRole="button"
@@ -1240,7 +1298,13 @@ export default function ConfiguracionScreen({ navigation }) {
                       <MaterialIcons
                         name={opt.icon}
                         size={16}
-                        color={selected ? "#FFFFFF" : "#475569"}
+                        color={
+                          selected
+                            ? "#FFFFFF"
+                            : theme.isDarkMode
+                              ? theme.colors.textSecondary
+                              : "#475569"
+                        }
                       />
                     ) : (
                       <Text
@@ -1277,8 +1341,17 @@ export default function ConfiguracionScreen({ navigation }) {
           <Text style={styles.switchLabel}>Activar Tour</Text>
           <Switch
             value={isTourActive}
-            trackColor={{ false: "#CBD5E1", true: theme.primary }}
-            thumbColor={isTourActive ? "#fff" : "#f4f3f4"}
+            trackColor={{
+              false: theme.isDarkMode ? "#2E2E38" : "#CBD5E1",
+              true: theme.isDarkMode ? "#52525B" : theme.primary,
+            }}
+            thumbColor={
+              isTourActive
+                ? "#fff"
+                : theme.isDarkMode
+                  ? "#A1A1AA"
+                  : "#f4f3f4"
+            }
             onValueChange={(val) => {
               dismissConfigInputsAndKeypad();
               handleToggleTour(val);
@@ -1295,7 +1368,11 @@ export default function ConfiguracionScreen({ navigation }) {
             }}
             activeOpacity={0.75}
           >
-            <MaterialIcons name="manage-accounts" size={18} color="#334155" />
+            <MaterialIcons
+              name="manage-accounts"
+              size={18}
+              color={theme.isDarkMode ? theme.colors.text : "#334155"}
+            />
             <Text style={styles.actionChipBtnText}>Cuenta</Text>
           </TouchableOpacity>
         </View>
@@ -1366,13 +1443,13 @@ export default function ConfiguracionScreen({ navigation }) {
                   <View
                     style={[
                       styles.iconCircle,
-                      { backgroundColor: `${theme.primary}18` },
+                      { backgroundColor: theme.accentTint },
                     ]}
                   >
                     <MaterialIcons
                       name="receipt-long"
                       size={19}
-                      color={theme.primary}
+                      color={theme.accentText}
                     />
                   </View>
                   <Text style={styles.previewModalTitle}>
@@ -1391,7 +1468,11 @@ export default function ConfiguracionScreen({ navigation }) {
                   activeOpacity={0.7}
                   accessibilityLabel="Cerrar modal"
                 >
-                  <MaterialIcons name="close" size={18} color="#64748B" />
+                  <MaterialIcons
+                    name="close"
+                    size={18}
+                    color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                  />
                 </TouchableOpacity>
               </View>
 
@@ -1461,8 +1542,13 @@ export default function ConfiguracionScreen({ navigation }) {
 
       {loading && (
         <TouchableWithoutFeedback onPress={() => { }}>
-          <View style={styles.loadingOverlay}>
-            <ActivityIndicator size="large" color={theme.primary} />
+          <View
+            style={[
+              styles.loadingOverlay,
+              theme.isDarkMode && { backgroundColor: theme.colors.backdrop },
+            ]}
+          >
+            <ActivityIndicator size="large" color={theme.accentText} />
           </View>
         </TouchableWithoutFeedback>
       )}
@@ -1512,10 +1598,8 @@ export default function ConfiguracionScreen({ navigation }) {
                   style={[
                     styles.tableHeaderRow,
                     {
-                      backgroundColor: theme?.secondary || "#F8FAFC",
-                      borderBottomColor: theme?.isDarkSecondary
-                        ? "rgba(255, 255, 255, 0.12)"
-                        : "#E2E8F0",
+                      backgroundColor: theme?.primary || "#1B8755",
+                      borderBottomColor: "rgba(255, 255, 255, 0.12)",
                     },
                   ]}
                 >
@@ -1591,7 +1675,7 @@ export default function ConfiguracionScreen({ navigation }) {
 
           <View style={styles.totalTextGroup}>
             <Text style={styles.totalLabel}>APP VERSION:</Text>
-            <Text style={[styles.totalValue, { color: theme.primary }]}>
+            <Text style={[styles.totalValue, { color: theme.accentText }]}>
               {apkVersion}
             </Text>
           </View>
@@ -1601,7 +1685,7 @@ export default function ConfiguracionScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F8FAFC",
@@ -1888,7 +1972,7 @@ const styles = StyleSheet.create({
   },
   previewBackdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
     zIndex: 1,
     ...(Platform.OS === "web" && {
       position: "fixed",

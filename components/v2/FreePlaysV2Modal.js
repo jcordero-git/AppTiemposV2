@@ -18,7 +18,7 @@ import {
 import { Dialog, Button } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { useKeypad, KeypadModalDock } from "../../context/KeypadContext";
 import { getKeypadHeight } from "./NumericKeypadV2";
@@ -40,7 +40,12 @@ export default function FreePlaysV2Modal({
   onSelectFreePlay,
 }) {
   const { theme } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#1B8755";
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode
+    ? theme.accentTint
+    : `${primaryColor}18`;
   const { showSnackbar } = useSnackbar();
   const { apiCall, refreshFreePlays } = useV2Catalog();
 
@@ -281,13 +286,18 @@ export default function FreePlaysV2Modal({
     <View style={styles.modalBody}>
       {/* Crédito activo actual */}
       {tempSelected && (
-        <View style={styles.activeCreditBanner}>
+        <View
+          style={[
+            styles.activeCreditBanner,
+            theme.isDarkMode && { borderColor: "rgba(34, 197, 94, 0.35)" },
+          ]}
+        >
           <View style={{ flex: 1 }}>
             <View style={styles.activeCreditTitleRow}>
               <MaterialIcons
                 name="local-activity"
                 size={15}
-                color="#065F46"
+                color={theme.isDarkMode ? "#34D399" : "#065F46"}
               />
               <Text style={styles.activeCreditTitle}>
                 Crédito JG #{tempSelected.id} Seleccionado
@@ -332,7 +342,7 @@ export default function FreePlaysV2Modal({
               }
             }}
             placeholder="Código tiquete (ej. 2222-223A-49)"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={theme.isDarkMode ? theme.colors.placeholder : "#94A3B8"}
             style={styles.searchInputInner}
             onSubmitEditing={() => handleLookupByCode(codeInput)}
           />
@@ -364,8 +374,10 @@ export default function FreePlaysV2Modal({
                 size={18}
                 color={
                   isKeypadVisible && activeFieldId === "freeplay_code"
-                    ? primaryColor
-                    : "#64748B"
+                    ? accentColor
+                    : theme.isDarkMode
+                      ? theme.colors.icon
+                      : "#64748B"
                 }
               />
             </TouchableOpacity>
@@ -379,7 +391,7 @@ export default function FreePlaysV2Modal({
             <MaterialIcons
               name="qr-code-scanner"
               size={20}
-              color="#0F172A"
+              color={theme.isDarkMode ? theme.colors.text : "#0F172A"}
             />
           </TouchableOpacity>
         )}
@@ -425,7 +437,7 @@ export default function FreePlaysV2Modal({
 
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="small" color={primaryColor} />
+          <ActivityIndicator size="small" color={accentColor} />
         </View>
       ) : (
         <ScrollView
@@ -453,8 +465,12 @@ export default function FreePlaysV2Modal({
                   style={[
                     styles.fpRow,
                     isCurrent && {
-                      borderColor: primaryColor,
-                      backgroundColor: `${primaryColor}12`,
+                      borderColor: theme.isDarkMode
+                        ? theme.colors.borderStrong
+                        : primaryColor,
+                      backgroundColor: theme.isDarkMode
+                        ? theme.accentTint
+                        : `${primaryColor}12`,
                     },
                   ]}
                 >
@@ -479,7 +495,7 @@ export default function FreePlaysV2Modal({
                       <MaterialIcons
                         name="check-circle"
                         size={20}
-                        color={primaryColor}
+                        color={accentColor}
                         style={{ marginLeft: 6 }}
                       />
                     )}
@@ -508,6 +524,10 @@ export default function FreePlaysV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               right: 0,
@@ -532,18 +552,13 @@ export default function FreePlaysV2Modal({
                 <View
                   style={[
                     styles.giftBadge,
-                    {
-                      width: 34,
-                      height: 34,
-                      borderRadius: 17,
-                      backgroundColor: "#FEF3C7",
-                    },
+                    { backgroundColor: iconBgColor },
                   ]}
                 >
                   <MaterialIcons
                     name="local-activity"
                     size={20}
-                    color="#B45309"
+                    color={accentColor}
                   />
                 </View>
                 <View>
@@ -553,6 +568,18 @@ export default function FreePlaysV2Modal({
                   </Text>
                 </View>
               </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+                />
+              </TouchableOpacity>
             </View>
 
             {renderBodyContent()}
@@ -560,18 +587,10 @@ export default function FreePlaysV2Modal({
 
           <Dialog.Actions>
             <Button
-              textColor="#EF4444"
-              style={styles.actionBtnWeb}
-              labelStyle={styles.actionBtnLabel}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-            <Button
               mode="contained"
-              buttonColor="#0F172A"
+              buttonColor={theme.isDarkMode ? "#2B2B34" : "#0F172A"}
               textColor="#FFFFFF"
-              style={{ borderRadius: 8, marginBottom: 4, marginLeft: 8 }}
+              style={{ borderRadius: 8, marginBottom: 4 }}
               onPress={handleApply}
             >
               APLICAR
@@ -608,11 +627,13 @@ export default function FreePlaysV2Modal({
         >
           <View style={styles.mobileHeaderRow}>
             <View style={styles.headerLeft}>
-              <View style={styles.giftBadge}>
+              <View
+                style={[styles.giftBadge, { backgroundColor: iconBgColor }]}
+              >
                 <MaterialIcons
                   name="local-activity"
-                  size={19}
-                  color="#B45309"
+                  size={20}
+                  color={accentColor}
                 />
               </View>
               <View>
@@ -628,7 +649,11 @@ export default function FreePlaysV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -641,7 +666,7 @@ export default function FreePlaysV2Modal({
             <TouchableOpacity
               style={[
                 styles.confirmActionButton,
-                { backgroundColor: "#0F172A" },
+                { backgroundColor: theme.isDarkMode ? "#2B2B34" : "#0F172A" },
               ]}
               onPress={handleApply}
               activeOpacity={0.8}
@@ -665,7 +690,7 @@ export default function FreePlaysV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -767,10 +792,9 @@ const styles = StyleSheet.create({
     color: "#64748B",
   },
   giftBadge: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: 8,
-    backgroundColor: "#FEF3C7",
     alignItems: "center",
     justifyContent: "center",
   },

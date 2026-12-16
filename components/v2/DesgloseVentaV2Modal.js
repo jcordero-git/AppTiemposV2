@@ -13,9 +13,9 @@ import {
   Easing,
   ActivityIndicator,
 } from "react-native";
-import { Dialog, Button } from "react-native-paper";
+import { Dialog } from "react-native-paper";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { useTheme } from "../../context/ThemeContext";
+import { useTheme, useThemedStyles } from "../../context/ThemeContext";
 import { useV2Catalog } from "../../context/V2CatalogContext";
 
 const BET_TYPE_DISPLAY = {
@@ -69,9 +69,11 @@ export default function DesgloseVentaV2Modal({
   apiCall: propApiCall = null,
   onHydrateTickets = null,
 }) {
-  const { theme } = useTheme();
+  const { theme, desktopDrawerOffset = 0 } = useTheme();
+  const styles = useThemedStyles(baseStyles);
   const primaryColor = theme?.primary || "#2563EB";
-  const iconBgColor = `${primaryColor}18`;
+  const accentColor = theme.isDarkMode ? theme.accentText : primaryColor;
+  const iconBgColor = theme.isDarkMode ? theme.accentTint : `${primaryColor}18`;
 
   const { apiCall: contextApiCall } = useV2Catalog() || {};
   const apiCall = propApiCall || contextApiCall;
@@ -422,7 +424,7 @@ export default function DesgloseVentaV2Modal({
         {loadingDetails && unhydratedTicketIds.length > 0 && (
           <ActivityIndicator
             size="small"
-            color={primaryColor}
+            color={accentColor}
             style={{ marginLeft: 8 }}
           />
         )}
@@ -436,7 +438,7 @@ export default function DesgloseVentaV2Modal({
               { justifyContent: "center", paddingVertical: 14 },
             ]}
           >
-            <ActivityIndicator size="small" color={primaryColor} />
+            <ActivityIndicator size="small" color={accentColor} />
             <Text style={[styles.breakdownLabel, { marginLeft: 8 }]}>
               Cargando desglose de jugadas...
             </Text>
@@ -459,10 +461,20 @@ export default function DesgloseVentaV2Modal({
 
         {summary.totalFreePlay > 0 && (
           <View style={styles.breakdownRow}>
-            <Text style={[styles.breakdownLabel, { color: "#15803D" }]}>
+            <Text
+              style={[
+                styles.breakdownLabel,
+                { color: theme.isDarkMode ? "#4ADE80" : "#15803D" },
+              ]}
+            >
               JUGADAS GRATIS APLICADAS:
             </Text>
-            <Text style={[styles.breakdownValue, { color: "#15803D" }]}>
+            <Text
+              style={[
+                styles.breakdownValue,
+                { color: theme.isDarkMode ? "#4ADE80" : "#15803D" },
+              ]}
+            >
               -₡{summary.totalFreePlay.toLocaleString()}
             </Text>
           </View>
@@ -470,7 +482,7 @@ export default function DesgloseVentaV2Modal({
 
         <View style={[styles.breakdownRow, styles.breakdownRowTotal]}>
           <Text style={styles.breakdownTotalLabel}>TOTAL BRUTO:</Text>
-          <Text style={[styles.breakdownTotalValue, { color: primaryColor }]}>
+          <Text style={[styles.breakdownTotalValue, { color: accentColor }]}>
             ₡{summary.totalGross.toLocaleString()}
           </Text>
         </View>
@@ -525,11 +537,15 @@ export default function DesgloseVentaV2Modal({
           onDismiss={onClose}
           style={[
             styles.dialogWebBase,
+            theme.isDarkMode && {
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
             {
               position: "absolute",
               bottom: Platform.OS === "web" ? 55 : 14,
-              left: 0,
-              width: 420,
+              left: desktopDrawerOffset,
+              width: Math.min(420, Math.max(300, width - desktopDrawerOffset - 40)),
               maxHeight: dialogMaxH,
               marginTop: 0,
               marginBottom: 0,
@@ -545,38 +561,37 @@ export default function DesgloseVentaV2Modal({
         >
           <Dialog.Content>
             <View style={styles.webHeaderRow}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor: iconBgColor,
-                    width: 34,
-                    height: 34,
-                    borderRadius: 17,
-                  },
-                ]}
+              <View style={styles.headerLeft}>
+                <View
+                  style={[
+                    styles.iconCircle,
+                    { backgroundColor: iconBgColor },
+                  ]}
+                >
+                  <MaterialIcons
+                    name="assessment"
+                    size={20}
+                    color={accentColor}
+                  />
+                </View>
+                <Text style={styles.webTitle}>DESGLOSE DE VENTA</Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                activeOpacity={0.7}
               >
                 <MaterialIcons
-                  name="assessment"
-                  size={20}
-                  color={primaryColor}
+                  name="close"
+                  size={18}
+                  color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
                 />
-              </View>
-              <Text style={styles.webTitle}>DESGLOSE DE VENTA</Text>
+              </TouchableOpacity>
             </View>
 
             {renderBreakdownContent()}
           </Dialog.Content>
-
-          <Dialog.Actions>
-            <Button
-              textColor="#EF4444"
-              style={styles.actionButton}
-              onPress={onClose}
-            >
-              CERRAR
-            </Button>
-          </Dialog.Actions>
         </Dialog>
       </Modal>
     );
@@ -610,7 +625,7 @@ export default function DesgloseVentaV2Modal({
                 <MaterialIcons
                   name="assessment"
                   size={19}
-                  color={primaryColor}
+                  color={accentColor}
                 />
               </View>
               <Text style={styles.mobileTitle}>DESGLOSE DE VENTA</Text>
@@ -621,7 +636,11 @@ export default function DesgloseVentaV2Modal({
               style={styles.closeButton}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="close" size={18} color="#64748B" />
+              <MaterialIcons
+                name="close"
+                size={18}
+                color={theme.isDarkMode ? theme.colors.icon : "#64748B"}
+              />
             </TouchableOpacity>
           </View>
 
@@ -636,7 +655,7 @@ export default function DesgloseVentaV2Modal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   dialogWebBase: {
     backgroundColor: "#FFFFFF",
     borderRadius: 8,
@@ -645,6 +664,7 @@ const styles = StyleSheet.create({
   webHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 10,
     marginBottom: 12,
   },
