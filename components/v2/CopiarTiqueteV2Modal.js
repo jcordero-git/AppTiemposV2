@@ -77,6 +77,7 @@ export default function CopiarTiqueteV2Modal({
   sorteos: sorteosProp = [],
   initialSorteo = null,
   initialDate = null,
+  initialDrawIds = [],
   onConfirmCopy,
 }) {
   const { theme } = useTheme();
@@ -108,6 +109,7 @@ export default function CopiarTiqueteV2Modal({
   const [selectedDrawIds, setSelectedDrawIds] = useState([]);
   const [fetchedDayDraws, setFetchedDayDraws] = useState([]);
   const [loadingDraws, setLoadingDraws] = useState(false);
+  const preferredInitialDrawIdRef = useRef(null);
 
   const [showModal, setShowModal] = useState(visible);
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -140,7 +142,9 @@ export default function CopiarTiqueteV2Modal({
     });
   }, [allSorteos, targetGameType, targetDateStr]);
 
-  // Inicializar fecha destino siempre con la fecha actual (hoy) y sorteo destino al abrir el modal
+  // Inicializar fecha destino y sorteo destino al abrir el modal:
+  // - Para captura de pantalla (isScreenCapture): respeta fecha (>= hoy), sorteo y edición activos en VentaV2Screen.
+  // - Para copiar/precargar tiquete: mantiene el comportamiento existente (fecha = hoy y primer sorteo compatible abierto hoy).
   useEffect(() => {
     if (!visible) return;
     if (refreshCatalog) {
@@ -148,7 +152,6 @@ export default function CopiarTiqueteV2Modal({
     }
     const todayDate = getServerNow();
     const todayDateStr = toDateString(todayDate);
-    setTargetDate(todayDate);
 
     const list = allSorteos.filter(
       (s) => (s.gameType || "TIEMPOS_V2") === targetGameType,
@@ -161,6 +164,41 @@ export default function CopiarTiqueteV2Modal({
     const activeSorteo = pool.find(
       (s) => String(s.id) === String(initialSorteo?.id),
     );
+
+    if (ticketInfo?.isScreenCapture) {
+      const initialDateStr = toDateString(initialDate);
+      const useInitialDate =
+        Boolean(initialDateStr) && initialDateStr >= todayDateStr;
+      const chosenDate = useInitialDate ? initialDate : todayDate;
+      const chosenDateStr = useInitialDate ? initialDateStr : todayDateStr;
+      setTargetDate(chosenDate);
+
+      const firstOpenOnChosen = pool.find((s) =>
+        hasOpenDrawsOnDate(s, chosenDateStr),
+      );
+      const chosenSorteo =
+        sourceSorteo || activeSorteo || firstOpenOnChosen || pool[0] || null;
+      setTargetSorteoId(chosenSorteo?.id ?? null);
+
+      const firstInitialDraw =
+        Array.isArray(initialDrawIds) && initialDrawIds.length > 0
+          ? initialDrawIds[0]
+          : null;
+      preferredInitialDrawIdRef.current =
+        firstInitialDraw !== null && firstInitialDraw !== undefined
+          ? String(firstInitialDraw)
+          : null;
+      setSelectedDrawIds(
+        firstInitialDraw !== null && firstInitialDraw !== undefined
+          ? [firstInitialDraw]
+          : [],
+      );
+      return;
+    }
+
+    preferredInitialDrawIdRef.current = null;
+    setTargetDate(todayDate);
+
     const firstOpenCompatible = pool.find((s) =>
       hasOpenDrawsOnDate(s, todayDateStr),
     );
@@ -177,7 +215,7 @@ export default function CopiarTiqueteV2Modal({
     }
 
     setTargetSorteoId(chosen?.id ?? null);
-  }, [visible, ticketInfo?.sourceSorteoId]);
+  }, [visible, ticketInfo?.sourceSorteoId, ticketInfo?.isScreenCapture]);
 
   const selectedTargetSorteo = useMemo(() => {
     return (
@@ -242,9 +280,20 @@ export default function CopiarTiqueteV2Modal({
   }, [allDrawsForTarget]);
 
   // Pre-seleccionar automáticamente una única edición abierta disponible
+  // (priorizando la edición activa de VentaV2Screen cuando proviene de captura)
   useEffect(() => {
     if (!visible) return;
     if (openDrawsForTarget.length > 0) {
+      const preferredId = preferredInitialDrawIdRef.current;
+      if (preferredId) {
+        const matchedPreferred = openDrawsForTarget.find(
+          (d) => String(d.id) === preferredId,
+        );
+        if (matchedPreferred) {
+          setSelectedDrawIds([matchedPreferred.id]);
+          return;
+        }
+      }
       setSelectedDrawIds((prev) => {
         const validPrev = (prev || []).filter((id) =>
           openDrawsForTarget.some((d) => String(d.id) === String(id)),
@@ -327,11 +376,13 @@ export default function CopiarTiqueteV2Modal({
   };
 
   const selectSingleDraw = (drawId) => {
+    preferredInitialDrawIdRef.current = null;
     setSelectedDrawIds([drawId]);
   };
 
   const handleDateChange = (newDate) => {
     if (!newDate) return;
+    preferredInitialDrawIdRef.current = null;
     setTargetDate(newDate);
   };
 
@@ -358,9 +409,36 @@ export default function CopiarTiqueteV2Modal({
     });
   };
 
-  const titleText = ticketInfo?.isPrecargar
-    ? "PRECARGAR TIQUETE A..."
-    : "COPIAR TIQUETE A...";
+  const isScreenCapture = Boolean(ticketInfo?.isScreenCapture);
+  const titleText = isScreenCapture
+    ? "REGISTRAR JUGADAS EN..."
+    : ticketInfo?.isPrecargar
+      ? "PRECARGAR TIQUETE A..."
+      : "COPIAR TIQUETE A...";
+  const actionIconName = isScreenCapture ? "document-scanner" : "content-copy";
+  const confirmLabelWeb = isScreenCapture
+    ? "REGISTRAR JUGADAS"
+    : "COPIAR JUGADAS";
+  const confirmLabelMobile = isScreenCapture
+    ? "Registrar Jugadas"
+    : "Copiar Jugadas";
+
+  const extractedPlaysList = useMemo(
+    () => (Array.isArray(ticketInfo?.playsToCopy) ? ticketInfo.playsToCopy : []),
+    [ticketInfo?.playsToCopy],
+  );
+  const extractedTotalAmount = useMemo(
+    () =>
+      extractedPlaysList.reduce(
+        (sum, p) =>
+          sum +
+          Number(p?.amount || 0) +
+          Number(p?.reventadosAmount || 0) +
+          Number(p?.megaAmount || 0),
+        0,
+      ),
+    [extractedPlaysList],
+  );
 
   const renderBodyContent = () => (
     <ScrollView
@@ -369,21 +447,47 @@ export default function CopiarTiqueteV2Modal({
       showsVerticalScrollIndicator={true}
       keyboardShouldPersistTaps="handled"
     >
-      {/* Resumen del tiquete origen */}
+      {/* Resumen del tiquete origen / jugadas extraídas */}
       {ticketInfo && (
         <View style={styles.summaryBanner}>
-          <MaterialIcons name="content-copy" size={18} color={accentColor} />
+          <MaterialIcons name={actionIconName} size={18} color={accentColor} />
           <View style={{ flex: 1 }}>
             <Text style={styles.summaryTitle} numberOfLines={1}>
-              {ticketInfo.code
-                ? `Tiquete ${ticketInfo.code}`
-                : "Tiquete seleccionado"}
+              {isScreenCapture
+                ? "Jugadas extraídas de pantalla"
+                : ticketInfo.code
+                  ? `Tiquete ${ticketInfo.code}`
+                  : "Tiquete seleccionado"}
               {ticketInfo.clientName ? ` • ${ticketInfo.clientName}` : ""}
             </Text>
             <Text style={styles.summarySub}>
-              {ticketInfo.playsCount || (ticketInfo.playsToCopy?.length ?? 0)}{" "}
-              jugada(s) lista(s) para copiar
+              {ticketInfo.playsCount || extractedPlaysList.length}{" "}
+              {isScreenCapture
+                ? `jugada(s) · Total ₡${extractedTotalAmount.toLocaleString("en-US")}`
+                : "jugada(s) lista(s) para copiar"}
             </Text>
+            {isScreenCapture && extractedPlaysList.length > 0 && (
+              <View style={styles.extractedChipsRow}>
+                {extractedPlaysList.slice(0, 10).map((p, idx) => (
+                  <View key={`${p.selection}_${idx}`} style={styles.extractedChip}>
+                    <Text style={styles.extractedChipNum}>#{p.selection}</Text>
+                    <Text style={styles.extractedChipAmt}>
+                      ₡{Number(p.amount || 0).toLocaleString("en-US")}
+                      {Number(p.reventadosAmount || 0) > 0
+                        ? ` +R${Number(p.reventadosAmount)}`
+                        : ""}
+                    </Text>
+                  </View>
+                ))}
+                {extractedPlaysList.length > 10 && (
+                  <View style={styles.extractedChip}>
+                    <Text style={styles.extractedChipAmt}>
+                      +{extractedPlaysList.length - 10} más
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         </View>
       )}
@@ -429,7 +533,10 @@ export default function CopiarTiqueteV2Modal({
               <TouchableOpacity
                 key={s.id}
                 activeOpacity={0.75}
-                onPress={() => setTargetSorteoId(s.id)}
+                onPress={() => {
+                  preferredInitialDrawIdRef.current = null;
+                  setTargetSorteoId(s.id);
+                }}
                 style={[
                   styles.sorteoChip,
                   isSelected && {
@@ -621,7 +728,7 @@ export default function CopiarTiqueteV2Modal({
                   style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
                 >
                   <MaterialIcons
-                    name="content-copy"
+                    name={actionIconName}
                     size={20}
                     color={accentColor}
                   />
@@ -668,7 +775,7 @@ export default function CopiarTiqueteV2Modal({
               onPress={handleConfirm}
               disabled={!canConfirm}
             >
-              COPIAR JUGADAS
+              {confirmLabelWeb}
             </Button>
           </Dialog.Actions>
         </Dialog>
@@ -703,7 +810,7 @@ export default function CopiarTiqueteV2Modal({
                 style={[styles.iconCircle, { backgroundColor: iconBgColor }]}
               >
                 <MaterialIcons
-                  name="content-copy"
+                  name={actionIconName}
                   size={18}
                   color={accentColor}
                 />
@@ -747,7 +854,7 @@ export default function CopiarTiqueteV2Modal({
               activeOpacity={0.8}
             >
               <MaterialIcons
-                name="content-copy"
+                name={actionIconName}
                 size={16}
                 color={
                   canConfirm
@@ -767,7 +874,7 @@ export default function CopiarTiqueteV2Modal({
                   },
                 ]}
               >
-                Copiar Jugadas
+                {confirmLabelMobile}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1056,5 +1163,32 @@ const baseStyles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
+  },
+  extractedChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+    marginTop: 6,
+  },
+  extractedChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  extractedChipNum: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  extractedChipAmt: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#475569",
   },
 });

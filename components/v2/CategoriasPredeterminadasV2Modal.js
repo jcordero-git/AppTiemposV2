@@ -22,7 +22,7 @@ import { useSnackbar } from "../../context/SnackbarContext";
 import { useAuth } from "../../context/AuthContext";
 import { useKeypad, KeypadModalDock } from "../../context/KeypadContext";
 import { getKeypadHeight } from "./NumericKeypadV2";
-import { resolveBackendUrl } from "../../utils/v2/gamesApiClient";
+import { extractNumbersWithAi } from "../../utils/v2/extractNumbersApi";
 import { convertNumero } from "../../utils/numeroUtils";
 import {
   generateTiemposParejitas,
@@ -147,7 +147,6 @@ export default function CategoriasPredeterminadasV2Modal({
   const [freeText, setFreeText] = useState("");
 
   const { userData, logout } = useAuth();
-  const backend_url = useMemo(() => resolveBackendUrl(userData), [userData]);
   const [loading, setLoading] = useState(false);
   const [isTextoFocused, setIsTextoFocused] = useState(false);
 
@@ -196,64 +195,14 @@ export default function CategoriasPredeterminadasV2Modal({
   }, [visible, isKeypadVisible, selectedCat]);
 
   const fetchExtractNumbers = async (message) => {
-    try {
-      if (!backend_url) {
-        showSnackbar("No se encontró la URL del servidor.", 3);
-        return null;
-      }
-      if (!userData?.token) {
-        showSnackbar("⚠️ Sesión no válida.", 3);
-        if (logout) logout();
-        return null;
-      }
-
-      const response = await fetch(
-        `${backend_url}/api/ai/extract-numbers?token=${userData.token}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ message: message }),
-        },
-      );
-
-      const data = await response.json();
-      console.log("message", message);
-      console.log("data", data);
-      if (response.status === 401 || response.status === 403) {
-        showSnackbar("⚠️ El usuario no tiene permisos.", 3);
-        if (logout) logout();
-        return null;
-      }
-      if (data?.success === false) {
-        console.warn(
-          "error al extraer los numeros y montos del mensaje.",
-          data?.message,
-        );
-        showSnackbar(
-          data?.message || "Error al extraer los números y montos del mensaje.",
-          3,
-        );
-        return null;
-      }
-      // Verifica si hay datos válidos
-      if (response.ok && data && Object.keys(data).length > 0) {
-        return data.data;
-      } else {
-        console.log("error al extraer los numeros y montos del mensaje.");
-        showSnackbar("Error al extraer los números y montos del mensaje.", 3);
-        return null;
-      }
-    } catch (error) {
-      console.error(
-        "error al extraer los numeros y montos del mensaje.",
-        error,
-      );
-      showSnackbar("Error al extraer los números y montos del mensaje.", 3);
-      return null;
-    }
+    const res = await extractNumbersWithAi({
+      message,
+      userData,
+      logout,
+      showSnackbar,
+      sanitizeForScreenCapture: false,
+    });
+    return res.ok ? res.items : null;
   };
 
   // Extras para TIEMPOS_V2

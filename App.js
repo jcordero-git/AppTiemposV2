@@ -12,6 +12,7 @@ import { SnackbarProvider } from "./context/SnackbarContext"; // Ajusta el path
 import { KeypadProvider } from "./context/KeypadContext";
 import { V2CatalogProvider } from "./context/V2CatalogContext";
 import { TicketV2Provider } from "./models/v2/mTicketV2Context";
+import { ScreenCaptureProvider } from "./context/ScreenCaptureContext";
 
 import MainNavigator from "./navigation/mainNavigator";
 
@@ -46,7 +47,9 @@ function ThemedAppShell() {
             <KeypadProvider>
               <V2CatalogProvider>
                 <TicketV2Provider>
-                  <MainNavigator />
+                  <ScreenCaptureProvider>
+                    <MainNavigator />
+                  </ScreenCaptureProvider>
                 </TicketV2Provider>
               </V2CatalogProvider>
             </KeypadProvider>

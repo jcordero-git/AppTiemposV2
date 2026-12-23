@@ -2,6 +2,10 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -58,5 +62,40 @@
             android:name="android.support.FILE_PROVIDER_PATHS"
             android:resource="@xml/provider_paths" />
     </provider>
+
+    <!-- Servicio de burbuja flotante persistente para captura de jugadas -->
+    <service
+        android:name=".screencapture.FloatingBubbleService"
+        android:exported="false"
+        android:foregroundServiceType="specialUse">
+        <property
+            android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+            android:value="floating_bet_capture_bubble" />
+    </service>
+
+    <!-- Servicio temporal de captura OCR mediante MediaProjection (Android 14+ compatible) -->
+    <service
+        android:name=".screencapture.OcrProjectionService"
+        android:exported="false"
+        android:foregroundServiceType="mediaProjection" />
+
+    <!-- Actividad transparente aislada para solicitar consentimiento MediaProjection desde la burbuja -->
+    <activity
+        android:name=".screencapture.OcrConsentActivity"
+        android:excludeFromRecents="true"
+        android:exported="false"
+        android:launchMode="standard"
+        android:taskAffinity="tiempos.com.apptiemposv2.ocr_consent"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+    <!-- Actividad nativa aislada de recorte de captura antes de ejecutar ML Kit OCR -->
+    <activity
+        android:name=".screencapture.OcrCropActivity"
+        android:excludeFromRecents="true"
+        android:exported="false"
+        android:launchMode="singleTask"
+        android:screenOrientation="portrait"
+        android:taskAffinity="tiempos.com.apptiemposv2.ocr_crop"
+        android:theme="@android:style/Theme.Black.NoTitleBar" />
   </application>
 </manifest>

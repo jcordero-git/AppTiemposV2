@@ -57,3 +57,12 @@
     void recordError(...);
     void log(...);
 }
+
+# === SCREEN CAPTURE & BUBBLE NATIVE MODULE ===
+-keep class tiempos.com.apptiemposv2.screencapture.** { *; }
+
+# === GOOGLE ML KIT TEXT RECOGNITION ===
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-keep class com.google.android.gms.vision.** { *; }
+-dontwarn com.google.android.gms.vision.**

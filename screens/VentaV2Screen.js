@@ -85,6 +85,9 @@ import RestringidosV2Modal from "../components/v2/RestringidosV2Modal";
 import RestringidoAvisoV2Modal from "../components/v2/RestringidoAvisoV2Modal";
 import PreCargarV2Modal from "../components/v2/PreCargarV2Modal";
 import CopiarTiqueteV2Modal from "../components/v2/CopiarTiqueteV2Modal";
+import ScreenCaptureImportV2Modal from "../components/v2/ScreenCaptureImportV2Modal";
+import { useScreenCapture } from "../context/ScreenCaptureContext";
+import { extractNumbersWithAi } from "../utils/v2/extractNumbersApi";
 import { useTour } from "../context/TourContext";
 import ShowcaseSpotlight from "../components/showcase/ShowcaseSpotlight";
 import useCheckAppVersion from "../utils/versionChecker";
@@ -390,6 +393,26 @@ export default function VentaV2Screen({ navigation }) {
   const itemsQueueRef = useRef([]);
   const validationPromiseRef = useRef(Promise.resolve());
   const [pendingValidations, setPendingValidations] = useState(0);
+
+  const {
+    pendingCapture,
+    isReviewModalOpen: screenCaptureModalVisible,
+    openReviewModal,
+    dismissPendingCapture,
+    requestOcrScan,
+  } = useScreenCapture();
+  const [isExtractingScreenCapture, setIsExtractingScreenCapture] =
+    useState(false);
+  const processedCaptureIdRef = useRef(null);
+  const screenCaptureMountedRef = useRef(true);
+  const selectedSorteoCaptureRef = useRef(null);
+
+  useEffect(() => {
+    screenCaptureMountedRef.current = true;
+    return () => {
+      screenCaptureMountedRef.current = false;
+    };
+  }, []);
 
   const [clientName, setClientName] = useState("");
   const clientNameRef = useRef("");
@@ -2781,20 +2804,31 @@ export default function VentaV2Screen({ navigation }) {
         return;
       }
 
-      // Limpiar carrito anterior antes de aplicar la copia al sorteo/edición seleccionados
-      itemsQueueRef.current = [];
-      setItems([]);
-      setSelectedFreePlay(null);
-      setSelectedSoldTicket(null);
-      setIdTicketRechazado(null);
-      setQuoteTotals({
-        linesCount: 0,
-        amount: 0,
-        freePlayApplied: 0,
-        cashAmount: 0,
-      });
-
       const safeDateStr = toDateString(safeDate);
+      const currentFechaStr = toDateString(fecha);
+      const isSameTargetAsCurrent =
+        Boolean(ticketInfo.isScreenCapture) &&
+        String(targetSorteo.id) === String(selectedSorteo?.id) &&
+        safeDateStr === currentFechaStr &&
+        Array.isArray(selectedDrawIds) &&
+        selectedDrawIds.length === 1 &&
+        String(selectedDrawIds[0]) === String(targetDrawIds[0]);
+
+      // Limpiar carrito anterior salvo si es una captura OCR sobre el mismo sorteo/fecha/edición ya activo
+      if (!isSameTargetAsCurrent) {
+        itemsQueueRef.current = [];
+        setItems([]);
+        setSelectedFreePlay(null);
+        setSelectedSoldTicket(null);
+        setIdTicketRechazado(null);
+        setQuoteTotals({
+          linesCount: 0,
+          amount: 0,
+          freePlayApplied: 0,
+          cashAmount: 0,
+        });
+      }
+
       prevFechaAutoSorteoRef.current = safeDateStr;
       pendingAutoSorteoFechaRef.current = null;
 
@@ -2844,7 +2878,11 @@ export default function VentaV2Screen({ navigation }) {
       const drawLabels = Array.isArray(targetDraws) && targetDraws.length > 0
         ? targetDraws.map((d) => d.label || d.name || "Edición").join(", ")
         : "Edición abierta";
-      const verb = ticketInfo.isPrecargar ? "precargaron" : "copiaron";
+      const verb = ticketInfo.isScreenCapture
+        ? "registraron"
+        : ticketInfo.isPrecargar
+          ? "precargaron"
+          : "copiaron";
       showSnackbar(
         `Se ${verb} ${adaptedPlays.length} jugadas en ${targetSorteo.name} - ${drawLabels}.`,
         1,
@@ -2853,6 +2891,7 @@ export default function VentaV2Screen({ navigation }) {
     [
       fecha,
       selectedSorteo?.id,
+      selectedDrawIds,
       selectSorteo,
       fetchSoldTickets,
       setSelectedDrawIds,
@@ -3620,6 +3659,88 @@ export default function VentaV2Screen({ navigation }) {
       setKeypadField(null);
     }
   }, [isCurrentDrawClosed]);
+
+  selectedSorteoCaptureRef.current = selectedSorteo;
+
+  // Extracción con IA al recibir captura OCR desde la burbuja flotante
+  // reutilizando /api/ai/extract-numbers y permitiendo elegir Fecha / Sorteo / Edición destino
+  useEffect(() => {
+    if (!pendingCapture || !pendingCapture.id || !isFocused) {
+      return;
+    }
+    if (processedCaptureIdRef.current === pendingCapture.id) {
+      return;
+    }
+    processedCaptureIdRef.current = pendingCapture.id;
+
+    const captureSnapshot = pendingCapture;
+
+    (async () => {
+      setIsExtractingScreenCapture(true);
+      try {
+        const res = await extractNumbersWithAi({
+          message: captureSnapshot.rawText,
+          userData,
+          logout,
+          showSnackbar,
+          sanitizeForScreenCapture: true,
+          silentErrors: true,
+        });
+        if (!screenCaptureMountedRef.current) return;
+
+        setIsExtractingScreenCapture(false);
+
+        if (res.ok && res.plays.length > 0) {
+          const activeSorteo = selectedSorteoCaptureRef.current;
+          const defaultTiemposSorteoId =
+            activeSorteo?.gameType === "TIEMPOS_V2" ? activeSorteo.id : null;
+          setPendingCopyTicketInfo({
+            id: captureSnapshot.id,
+            code: "",
+            clientName: captureSnapshot.contactHint || "",
+            sourceSorteoId: defaultTiemposSorteoId,
+            gameType: "TIEMPOS_V2",
+            playsCount: res.plays.length,
+            playsToCopy: res.plays,
+            isPrecargar: false,
+            isScreenCapture: true,
+          });
+          setCopyTargetModalVisible(true);
+          dismissPendingCapture();
+        } else if (!res.unauthorized) {
+          showSnackbar(
+            res.errorMessage ||
+              "No se encontraron jugadas automáticamente. Puedes revisar o editar el texto.",
+            2,
+          );
+          openReviewModal();
+        } else {
+          dismissPendingCapture();
+        }
+      } catch (_err) {
+        if (screenCaptureMountedRef.current) {
+          setIsExtractingScreenCapture(false);
+          showSnackbar(
+            "Error consultando el servicio de extracción. Revisa el texto capturado.",
+            3,
+          );
+          openReviewModal();
+        }
+      } finally {
+        if (screenCaptureMountedRef.current) {
+          setIsExtractingScreenCapture(false);
+        }
+      }
+    })();
+  }, [
+    pendingCapture,
+    isFocused,
+    userData,
+    logout,
+    showSnackbar,
+    dismissPendingCapture,
+    openReviewModal,
+  ]);
 
   const measureKeypadSlot = useCallback(() => {
     if (
@@ -5455,6 +5576,74 @@ export default function VentaV2Screen({ navigation }) {
           loading={isPrecargando}
         />
 
+        {/* Modal Revisión de Jugadas Capturadas desde Burbuja Flotante / OCR (respaldo si no detecta automáticamente) */}
+        <ScreenCaptureImportV2Modal
+          visible={screenCaptureModalVisible}
+          capturePayload={pendingCapture}
+          selectedSorteo={selectedSorteo}
+          isDrawClosed={isCurrentDrawClosed}
+          onClose={dismissPendingCapture}
+          onRequestOcrScan={requestOcrScan}
+          onConfirmPlays={(capturedPlays, clientHint) => {
+            if (clientHint && !clientNameRef.current) {
+              updateClientName(clientHint);
+            }
+            handleAddPlay(capturedPlays);
+            showSnackbar(
+              `Se agregaron ${capturedPlays.length} jugada${
+                capturedPlays.length === 1 ? "" : "s"
+              } al tiquete.`,
+              1,
+            );
+          }}
+        />
+
+        {/* Overlay de carga mientras /api/ai/extract-numbers procesa la captura OCR */}
+        {isExtractingScreenCapture && (
+          <View
+            pointerEvents="auto"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.42)",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9999,
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: theme.colors.surface,
+                borderRadius: 14,
+                paddingHorizontal: 22,
+                paddingVertical: 18,
+                alignItems: "center",
+                gap: 10,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                elevation: 8,
+              }}
+            >
+              <ActivityIndicator
+                size="large"
+                color={theme.isDarkMode ? theme.accentText : theme.primary}
+              />
+              <Text
+                style={{
+                  color: theme.colors.text,
+                  fontSize: 14,
+                  fontWeight: "700",
+                }}
+              >
+                Extrayendo jugadas...
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Modal Destino al Copiar / Precargar Tiquete V2 (Sorteo, Fecha <= Hoy, Edición) */}
         <CopiarTiqueteV2Modal
           visible={copyTargetModalVisible}
@@ -5466,6 +5655,7 @@ export default function VentaV2Screen({ navigation }) {
           sorteos={sorteos}
           initialSorteo={selectedSorteo}
           initialDate={fecha}
+          initialDrawIds={selectedDrawIds}
           onConfirmCopy={handleConfirmCopyTicket}
         />
       </Portal>

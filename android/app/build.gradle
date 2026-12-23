@@ -191,6 +191,10 @@ dependencies {
     implementation 'com.google.firebase:firebase-crashlytics'
     implementation 'com.google.firebase:firebase-analytics'
 
+    // Google ML Kit Text Recognition (on-device OCR para imágenes/capturas)
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'androidx.core:core-ktx:1.13.1'
+
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";
     def isWebpAnimatedEnabled = (findProperty('expo.webp.animated') ?: "") == "true";

@@ -17,6 +17,7 @@ import {
   Animated,
   Easing,
   Keyboard,
+  Alert,
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useIsFocused } from "@react-navigation/native";
@@ -25,6 +26,7 @@ import { useSnackbar } from "../context/SnackbarContext";
 import { useAuth } from "../context/AuthContext";
 import { useTheme, useThemedStyles } from "../context/ThemeContext";
 import { useKeypad } from "../context/KeypadContext";
+import { useScreenCapture } from "../context/ScreenCaptureContext";
 import { getKeypadHeight } from "../components/v2/NumericKeypadV2";
 import { useTour } from "../context/TourContext";
 import ShowcaseSpotlight from "../components/showcase/ShowcaseSpotlight";
@@ -378,6 +380,131 @@ export default function ConfiguracionScreen({ navigation }) {
     modalPrintPaperSizeVisible,
     modalPrinterVisible,
   ]);
+
+  const {
+    isSupported: isBubbleCaptureSupported,
+    status: bubbleStatus,
+    refreshStatus: refreshBubbleStatus,
+    enableBubble,
+    disableBubble,
+    updatePreferences: updateBubblePreferences,
+    requestOverlay: requestBubbleOverlay,
+    requestNotifications: requestBubbleNotifications,
+  } = useScreenCapture();
+
+  const bubbleSectionRef = useRef(null);
+  const bubbleStepKey = "config_screen_capture_bubble";
+  const isBubbleStepPending = isStepPending(bubbleStepKey);
+  const [bubbleShowcaseVisible, setBubbleShowcaseVisible] = useState(false);
+
+  useEffect(() => {
+    if (isFocused && isBubbleCaptureSupported) {
+      refreshBubbleStatus();
+    }
+  }, [isFocused, isBubbleCaptureSupported, refreshBubbleStatus]);
+
+  useEffect(() => {
+    const blockedByOtherModalOrTour =
+      Platform.OS !== "android" ||
+      !isBubbleCaptureSupported ||
+      !isFocused ||
+      !isBubbleStepPending ||
+      isKeypadPrefStepPending ||
+      isCustomAmountsStepPending ||
+      isConfigStepPending ||
+      cuentaSpotlightVisible ||
+      keypadPrefStep !== 0 ||
+      customAmountsShowcaseVisible ||
+      customAmountsModalVisible ||
+      cuentaModalVisible ||
+      previewModalVisible ||
+      modalPrintPaperSizeVisible ||
+      modalPrinterVisible;
+
+    if (blockedByOtherModalOrTour) {
+      setBubbleShowcaseVisible(false);
+      return undefined;
+    }
+
+    let scrollTimer;
+    let showTimer;
+    if (!isWeb && mobileScrollViewRef.current?.scrollToEnd) {
+      scrollTimer = setTimeout(() => {
+        mobileScrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 150);
+    }
+    showTimer = setTimeout(() => {
+      setBubbleShowcaseVisible(true);
+    }, !isWeb ? 550 : 400);
+
+    return () => {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      if (showTimer) clearTimeout(showTimer);
+    };
+  }, [
+    isBubbleCaptureSupported,
+    isFocused,
+    isWeb,
+    isBubbleStepPending,
+    isKeypadPrefStepPending,
+    isCustomAmountsStepPending,
+    isConfigStepPending,
+    cuentaSpotlightVisible,
+    keypadPrefStep,
+    customAmountsShowcaseVisible,
+    customAmountsModalVisible,
+    cuentaModalVisible,
+    previewModalVisible,
+    modalPrintPaperSizeVisible,
+    modalPrinterVisible,
+  ]);
+
+  const handleFinishBubbleShowcase = useCallback(() => {
+    setBubbleShowcaseVisible(false);
+    markStepCompleted(bubbleStepKey);
+  }, [markStepCompleted]);
+
+  const handleToggleFloatingBubble = useCallback(
+    async (nextVal) => {
+      if (!isBubbleCaptureSupported) return;
+      if (!nextVal) {
+        await disableBubble();
+        showSnackbar("Burbuja flotante desactivada.", 2);
+        return;
+      }
+      const latest = await refreshBubbleStatus();
+      if (!latest.overlayGranted) {
+        Alert.alert(
+          "Permiso requerido",
+          "Para mostrar la burbuja sobre WhatsApp u otras apps, primero autoriza 'Mostrar sobre otras aplicaciones'.",
+          [
+            { text: "Cancelar", style: "cancel" },
+            { text: "Autorizar", onPress: () => requestBubbleOverlay() },
+          ],
+        );
+        return;
+      }
+      try {
+        const started = await enableBubble();
+        if (started) {
+          showSnackbar(
+            "Burbuja flotante activada. Se mostrará al cambiar a WhatsApp u otra app.",
+            1,
+          );
+        }
+      } catch (_e) {
+        showSnackbar("No se pudo iniciar la burbuja flotante.", 3);
+      }
+    },
+    [
+      isBubbleCaptureSupported,
+      disableBubble,
+      refreshBubbleStatus,
+      requestBubbleOverlay,
+      enableBubble,
+      showSnackbar,
+    ],
+  );
 
   const handleFinishKeypadPrefShowcase = useCallback(() => {
     setKeypadPrefStep(0);
@@ -1468,6 +1595,140 @@ export default function ConfiguracionScreen({ navigation }) {
           </TouchableOpacity>
         </View>
       </Pressable>
+
+      {/* Card 4 (Solo Android): Burbuja de Captura Inteligente */}
+      {Platform.OS === "android" && isBubbleCaptureSupported && (
+        <View
+          ref={bubbleSectionRef}
+          collapsable={false}
+          style={[styles.card, styles.bubbleCard]}
+        >
+          <View style={styles.bubbleHeaderRow}>
+            <View style={styles.bubbleTitleGroup}>
+              <MaterialIcons
+                name="bubble-chart"
+                size={20}
+                color={theme.isDarkMode ? theme.accentText : theme.primary}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bubbleCardTitle}>
+                  Burbuja de Captura Inteligente
+                </Text>
+                <Text style={styles.bubbleCardSub}>
+                  Detecta números y montos de Tiempos V2 en WhatsApp u otras apps
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={Boolean(bubbleStatus.bubbleRunning)}
+              trackColor={{
+                false: theme.isDarkMode ? "#2E2E38" : "#CBD5E1",
+                true: theme.isDarkMode ? "#52525B" : theme.primary,
+              }}
+              thumbColor={
+                bubbleStatus.bubbleRunning
+                  ? "#fff"
+                  : theme.isDarkMode
+                    ? "#A1A1AA"
+                    : "#f4f3f4"
+              }
+              onValueChange={(val) => {
+                dismissConfigInputsAndKeypad();
+                handleToggleFloatingBubble(val);
+              }}
+            />
+          </View>
+
+          {/* Checklist guiado de permisos */}
+          <View style={styles.bubblePermList}>
+            <TouchableOpacity
+              style={styles.bubblePermRow}
+              onPress={requestBubbleOverlay}
+              activeOpacity={0.75}
+            >
+              <MaterialIcons
+                name={bubbleStatus.overlayGranted ? "check-circle" : "error-outline"}
+                size={18}
+                color={bubbleStatus.overlayGranted ? "#16A34A" : "#D97706"}
+              />
+              <Text style={styles.bubblePermText}>
+                1. Mostrar sobre otras apps
+              </Text>
+              <Text
+                style={[
+                  styles.bubblePermAction,
+                  {
+                    color: bubbleStatus.overlayGranted
+                      ? "#16A34A"
+                      : theme.isDarkMode
+                        ? theme.accentText
+                        : theme.primary,
+                  },
+                ]}
+              >
+                {bubbleStatus.overlayGranted ? "Listo" : "Autorizar"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.bubblePermRow}
+              onPress={requestBubbleNotifications}
+              activeOpacity={0.75}
+            >
+              <MaterialIcons
+                name={
+                  bubbleStatus.notificationsGranted
+                    ? "check-circle"
+                    : "notifications-none"
+                }
+                size={18}
+                color={bubbleStatus.notificationsGranted ? "#16A34A" : "#D97706"}
+              />
+              <Text style={styles.bubblePermText}>
+                2. Notificaciones del servicio
+              </Text>
+              <Text
+                style={[
+                  styles.bubblePermAction,
+                  {
+                    color: bubbleStatus.notificationsGranted
+                      ? "#16A34A"
+                      : theme.isDarkMode
+                        ? theme.accentText
+                        : theme.primary,
+                  },
+                ]}
+              >
+                {bubbleStatus.notificationsGranted ? "Listo" : "Permitir"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Opción secundaria */}
+          <View style={styles.bubbleSubToggleRow}>
+            <Text style={styles.bubbleSubToggleLabel}>
+              Ocultar burbuja dentro de TIEMPOS
+            </Text>
+            <Switch
+              value={Boolean(bubbleStatus.autoHideInApp)}
+              trackColor={{
+                false: theme.isDarkMode ? "#2E2E38" : "#CBD5E1",
+                true: theme.isDarkMode ? "#52525B" : theme.primary,
+              }}
+              thumbColor={
+                bubbleStatus.autoHideInApp
+                  ? "#fff"
+                  : theme.isDarkMode
+                    ? "#A1A1AA"
+                    : "#f4f3f4"
+              }
+              onValueChange={(val) =>
+                updateBubblePreferences({ autoHideInApp: val })
+              }
+            />
+          </View>
+        </View>
+      )}
     </>
   );
 
@@ -1648,6 +1909,20 @@ export default function ConfiguracionScreen({ navigation }) {
         onSecondaryAction={handleOpenCustomAmountsFromShowcase}
         onTargetPress={handleOpenCustomAmountsFromShowcase}
         onDismiss={handleFinishCustomAmountsShowcase}
+      />
+
+      <ShowcaseSpotlight
+        visible={bubbleShowcaseVisible && isBubbleStepPending}
+        targetRef={bubbleSectionRef}
+        usePortal={true}
+        theme={theme}
+        badgeText="NUEVA FUNCIÓN"
+        title="¡Burbuja de Captura Inteligente!"
+        description="Activa la burbuja flotante para detectar números y montos de Tiempos V2 desde WhatsApp o imágenes con OCR y cargarlos en un toque al carrito."
+        primaryButtonText="¡Entendido!"
+        onPrimaryAction={handleFinishBubbleShowcase}
+        onTargetPress={handleFinishBubbleShowcase}
+        onDismiss={handleFinishBubbleShowcase}
       />
 
       {loading && (
@@ -2328,5 +2603,66 @@ const baseStyles = StyleSheet.create({
     color: "#fff",
     fontSize: 14,
     fontWeight: "bold",
+  },
+  bubbleCard: {
+    marginTop: 10,
+    gap: 10,
+  },
+  bubbleHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  bubbleTitleGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  bubbleCardTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#1E293B",
+  },
+  bubbleCardSub: {
+    fontSize: 12,
+    color: "#64748B",
+    marginTop: 1,
+  },
+  bubblePermList: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: "#E2E8F0",
+    paddingVertical: 6,
+    gap: 6,
+  },
+  bubblePermRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 5,
+  },
+  bubblePermText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  bubblePermAction: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  bubbleSubToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 2,
+  },
+  bubbleSubToggleLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+    flex: 1,
   },
 });

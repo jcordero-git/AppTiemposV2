@@ -2,6 +2,7 @@ package tiempos.com.apptiemposv2
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -14,6 +15,8 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 import expo.modules.ReactActivityDelegateWrapper
+import tiempos.com.apptiemposv2.screencapture.FloatingBubbleService
+import tiempos.com.apptiemposv2.screencapture.ScreenCaptureModule
 
 class MainActivity : ReactActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +98,14 @@ class MainActivity : ReactActivity() {
               mainComponentName,
               fabricEnabled
           ){})
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (intent.action == FloatingBubbleService.ACTION_SCREEN_CAPTURE_RESULT) {
+      ScreenCaptureModule.notifyPendingCaptureIfReady()
+    }
   }
 
   /**

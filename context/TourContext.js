@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useCallback,
 } from "react";
+import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const TOUR_STORAGE_KEY = "@app_tiempos_tour_state_v1";
@@ -21,6 +22,7 @@ const REGISTERED_STEPS = [
   "keypad_v2_amounts_button",
   "config_keypad_default_mode",
   "config_keypad_custom_amounts_modal",
+  ...(Platform.OS === "android" ? ["config_screen_capture_bubble"] : []),
 ];
 
 export const TourContext = createContext({
