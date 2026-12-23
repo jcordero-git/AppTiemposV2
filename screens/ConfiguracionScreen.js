@@ -1596,26 +1596,39 @@ export default function ConfiguracionScreen({ navigation }) {
         </View>
       </Pressable>
 
-      {/* Card 4 (Solo Android): Burbuja de Captura Inteligente */}
+      {/* SECCIÓN 4 (Solo Android): Burbuja de Captura Inteligente */}
       {Platform.OS === "android" && isBubbleCaptureSupported && (
         <View
           ref={bubbleSectionRef}
           collapsable={false}
-          style={[styles.card, styles.bubbleCard]}
+          style={styles.entryCard}
         >
-          <View style={styles.bubbleHeaderRow}>
+          <Pressable
+            style={[styles.switchItemRow, { paddingTop: 2 }]}
+            onPress={() => {
+              dismissConfigInputsAndKeypad();
+              handleToggleFloatingBubble(!bubbleStatus.bubbleRunning);
+            }}
+          >
             <View style={styles.bubbleTitleGroup}>
-              <MaterialIcons
-                name="bubble-chart"
-                size={20}
-                color={theme.isDarkMode ? theme.accentText : theme.primary}
-              />
+              <View
+                style={[
+                  styles.bubbleIconCircle,
+                  { backgroundColor: theme.accentTint },
+                ]}
+              >
+                <MaterialIcons
+                  name="bubble-chart"
+                  size={18}
+                  color={theme.isDarkMode ? theme.accentText : theme.primary}
+                />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.bubbleCardTitle}>
+                <Text style={styles.switchLabel}>
                   Burbuja de Captura Inteligente
                 </Text>
-                <Text style={styles.bubbleCardSub}>
-                  Detecta números y montos de Tiempos V2 en WhatsApp u otras apps
+                <Text style={[styles.keypadPrefHint, { marginTop: 2 }]}>
+                  Escanea jugadas desde WhatsApp u otras apps
                 </Text>
               </View>
             </View>
@@ -1637,29 +1650,45 @@ export default function ConfiguracionScreen({ navigation }) {
                 handleToggleFloatingBubble(val);
               }}
             />
-          </View>
+          </Pressable>
 
-          {/* Checklist guiado de permisos */}
-          <View style={styles.bubblePermList}>
-            <TouchableOpacity
-              style={styles.bubblePermRow}
-              onPress={requestBubbleOverlay}
-              activeOpacity={0.75}
+          {/* Checklist de permisos con el mismo estilo de filas y chips */}
+          <TouchableOpacity
+            style={styles.bubblePermRow}
+            onPress={() => {
+              dismissConfigInputsAndKeypad();
+              requestBubbleOverlay();
+            }}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons
+              name={bubbleStatus.overlayGranted ? "check-circle" : "error-outline"}
+              size={18}
+              color={bubbleStatus.overlayGranted ? "#16A34A" : "#D97706"}
+            />
+            <Text style={styles.bubblePermText}>
+              Mostrar sobre otras apps
+            </Text>
+            <View
+              style={[
+                styles.bubbleStatusChip,
+                bubbleStatus.overlayGranted
+                  ? {
+                      backgroundColor: theme.isDarkMode
+                        ? "rgba(22, 163, 74, 0.18)"
+                        : "#DCFCE7",
+                    }
+                  : { backgroundColor: theme.accentTint },
+              ]}
             >
-              <MaterialIcons
-                name={bubbleStatus.overlayGranted ? "check-circle" : "error-outline"}
-                size={18}
-                color={bubbleStatus.overlayGranted ? "#16A34A" : "#D97706"}
-              />
-              <Text style={styles.bubblePermText}>
-                1. Mostrar sobre otras apps
-              </Text>
               <Text
                 style={[
                   styles.bubblePermAction,
                   {
                     color: bubbleStatus.overlayGranted
-                      ? "#16A34A"
+                      ? theme.isDarkMode
+                        ? "#4ADE80"
+                        : "#16A34A"
                       : theme.isDarkMode
                         ? theme.accentText
                         : theme.primary,
@@ -1668,31 +1697,49 @@ export default function ConfiguracionScreen({ navigation }) {
               >
                 {bubbleStatus.overlayGranted ? "Listo" : "Autorizar"}
               </Text>
-            </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.bubblePermRow}
-              onPress={requestBubbleNotifications}
-              activeOpacity={0.75}
+          <TouchableOpacity
+            style={styles.bubblePermRow}
+            onPress={() => {
+              dismissConfigInputsAndKeypad();
+              requestBubbleNotifications();
+            }}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons
+              name={
+                bubbleStatus.notificationsGranted
+                  ? "check-circle"
+                  : "notifications-none"
+              }
+              size={18}
+              color={bubbleStatus.notificationsGranted ? "#16A34A" : "#D97706"}
+            />
+            <Text style={styles.bubblePermText}>
+              Notificaciones del servicio
+            </Text>
+            <View
+              style={[
+                styles.bubbleStatusChip,
+                bubbleStatus.notificationsGranted
+                  ? {
+                      backgroundColor: theme.isDarkMode
+                        ? "rgba(22, 163, 74, 0.18)"
+                        : "#DCFCE7",
+                    }
+                  : { backgroundColor: theme.accentTint },
+              ]}
             >
-              <MaterialIcons
-                name={
-                  bubbleStatus.notificationsGranted
-                    ? "check-circle"
-                    : "notifications-none"
-                }
-                size={18}
-                color={bubbleStatus.notificationsGranted ? "#16A34A" : "#D97706"}
-              />
-              <Text style={styles.bubblePermText}>
-                2. Notificaciones del servicio
-              </Text>
               <Text
                 style={[
                   styles.bubblePermAction,
                   {
                     color: bubbleStatus.notificationsGranted
-                      ? "#16A34A"
+                      ? theme.isDarkMode
+                        ? "#4ADE80"
+                        : "#16A34A"
                       : theme.isDarkMode
                         ? theme.accentText
                         : theme.primary,
@@ -1701,12 +1748,23 @@ export default function ConfiguracionScreen({ navigation }) {
               >
                 {bubbleStatus.notificationsGranted ? "Listo" : "Permitir"}
               </Text>
-            </TouchableOpacity>
-          </View>
+            </View>
+          </TouchableOpacity>
 
           {/* Opción secundaria */}
-          <View style={styles.bubbleSubToggleRow}>
-            <Text style={styles.bubbleSubToggleLabel}>
+          <Pressable
+            style={[
+              styles.switchItemRow,
+              { borderBottomWidth: 0, paddingBottom: 2 },
+            ]}
+            onPress={() => {
+              dismissConfigInputsAndKeypad();
+              updateBubblePreferences({
+                autoHideInApp: !bubbleStatus.autoHideInApp,
+              });
+            }}
+          >
+            <Text style={styles.switchLabel}>
               Ocultar burbuja dentro de TIEMPOS
             </Text>
             <Switch
@@ -1722,11 +1780,12 @@ export default function ConfiguracionScreen({ navigation }) {
                     ? "#A1A1AA"
                     : "#f4f3f4"
               }
-              onValueChange={(val) =>
-                updateBubblePreferences({ autoHideInApp: val })
-              }
+              onValueChange={(val) => {
+                dismissConfigInputsAndKeypad();
+                updateBubblePreferences({ autoHideInApp: val });
+              }}
             />
-          </View>
+          </Pressable>
         </View>
       )}
     </>
@@ -2604,65 +2663,41 @@ const baseStyles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "bold",
   },
-  bubbleCard: {
-    marginTop: 10,
-    gap: 10,
-  },
-  bubbleHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
   bubbleTitleGroup: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     flex: 1,
+    marginRight: 8,
   },
-  bubbleCardTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-  bubbleCardSub: {
-    fontSize: 12,
-    color: "#64748B",
-    marginTop: 1,
-  },
-  bubblePermList: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingVertical: 6,
-    gap: 6,
+  bubbleIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
   },
   bubblePermRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingVertical: 5,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
   },
   bubblePermText: {
     flex: 1,
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: "#334155",
-  },
-  bubblePermAction: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  bubbleSubToggleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 2,
-  },
-  bubbleSubToggleLabel: {
     fontSize: 13,
     fontWeight: "600",
     color: "#334155",
-    flex: 1,
+  },
+  bubbleStatusChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  bubblePermAction: {
+    fontSize: 12,
+    fontWeight: "700",
   },
 });
