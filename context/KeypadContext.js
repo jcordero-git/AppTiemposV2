@@ -22,6 +22,21 @@ import NumericKeypadV2 from "../components/v2/NumericKeypadV2";
 import { useTheme } from "./ThemeContext";
 
 const DEFAULT_AMOUNT_KEYPAD_ASYNC_KEY = "defaultAmountKeypadMode";
+const QUICK_AMOUNTS_ASYNC_KEY = "customQuickAmountSlots";
+
+export const DEFAULT_QUICK_AMOUNT_SLOTS = [
+  50, 100, 200, 300, 400, 500, 1000, 2000, 3000, 5000,
+];
+
+export function normalizeQuickAmountSlots(slots) {
+  if (!Array.isArray(slots)) return [...DEFAULT_QUICK_AMOUNT_SLOTS];
+  return DEFAULT_QUICK_AMOUNT_SLOTS.map((fallback, idx) => {
+    const parsed = parseInt(slots[idx], 10);
+    return Number.isFinite(parsed) && parsed > 0 && parsed <= 999999
+      ? parsed
+      : fallback;
+  });
+}
 
 let ReactDOM = null;
 if (Platform.OS === "web") {
@@ -38,6 +53,7 @@ const MODAL_HOSTED_PREFIXES = [
   "historial_",
   "freeplay_",
   "restringidos_",
+  "custom_amt_",
 ];
 
 function isModalHostedField(fieldId) {
@@ -54,6 +70,9 @@ const KeypadContext = createContext({
   amountLimits: null,
   defaultAmountKeypadMode: "amounts",
   setDefaultAmountKeypadMode: () => {},
+  quickAmountSlots: DEFAULT_QUICK_AMOUNT_SLOTS,
+  setQuickAmountSlots: async () => {},
+  resetQuickAmountSlots: async () => {},
   openKeypad: () => {},
   closeKeypad: () => {},
   toggleKeypad: () => {},
@@ -78,25 +97,56 @@ export function KeypadProvider({ children }) {
     useState("amounts");
   const defaultAmountKeypadModeRef = useRef("amounts");
   defaultAmountKeypadModeRef.current = defaultAmountKeypadMode;
+  const [quickAmountSlots, setQuickAmountSlotsState] = useState(
+    DEFAULT_QUICK_AMOUNT_SLOTS,
+  );
 
   useEffect(() => {
-    const loadDefaultAmountMode = async () => {
+    const loadKeypadPreferences = async () => {
       try {
-        const saved = await AsyncStorage.getItem(
-          DEFAULT_AMOUNT_KEYPAD_ASYNC_KEY,
-        );
-        if (saved === "numeric" || saved === "amounts") {
-          defaultAmountKeypadModeRef.current = saved;
-          setDefaultAmountKeypadModeState(saved);
+        const [savedMode, savedSlotsJson] = await Promise.all([
+          AsyncStorage.getItem(DEFAULT_AMOUNT_KEYPAD_ASYNC_KEY),
+          AsyncStorage.getItem(QUICK_AMOUNTS_ASYNC_KEY),
+        ]);
+        if (savedMode === "numeric" || savedMode === "amounts") {
+          defaultAmountKeypadModeRef.current = savedMode;
+          setDefaultAmountKeypadModeState(savedMode);
+        }
+        if (savedSlotsJson) {
+          const parsedSlots = JSON.parse(savedSlotsJson);
+          setQuickAmountSlotsState(normalizeQuickAmountSlots(parsedSlots));
         }
       } catch (err) {
         console.error(
-          "Error cargando modo de teclado por defecto para montos:",
+          "Error cargando preferencias de teclado:",
           err,
         );
       }
     };
-    loadDefaultAmountMode();
+    loadKeypadPreferences();
+  }, []);
+
+  const setQuickAmountSlots = useCallback(async (nextSlots) => {
+    const normalized = normalizeQuickAmountSlots(nextSlots);
+    setQuickAmountSlotsState(normalized);
+    try {
+      await AsyncStorage.setItem(
+        QUICK_AMOUNTS_ASYNC_KEY,
+        JSON.stringify(normalized),
+      );
+    } catch (err) {
+      console.error("Error guardando montos rápidos personalizados:", err);
+    }
+  }, []);
+
+  const resetQuickAmountSlots = useCallback(async () => {
+    const defaults = [...DEFAULT_QUICK_AMOUNT_SLOTS];
+    setQuickAmountSlotsState(defaults);
+    try {
+      await AsyncStorage.removeItem(QUICK_AMOUNTS_ASYNC_KEY);
+    } catch (err) {
+      console.error("Error restaurando montos rápidos por defecto:", err);
+    }
   }, []);
 
   const setDefaultAmountKeypadMode = useCallback(async (nextMode) => {
@@ -356,6 +406,7 @@ export function KeypadProvider({ children }) {
         allowModeToggle={targetRef.current.allowModeToggle}
         allowAmountsMode={allowAmountsMode}
         amountLimits={amountLimits}
+        quickAmountSlots={quickAmountSlots}
         style={[styles.keypadShadow, extraStyle]}
       />
     ),
@@ -371,6 +422,7 @@ export function KeypadProvider({ children }) {
       closeKeypad,
       allowAmountsMode,
       amountLimits,
+      quickAmountSlots,
       theme?.primary,
     ],
   );
@@ -476,6 +528,9 @@ export function KeypadProvider({ children }) {
       amountLimits,
       defaultAmountKeypadMode,
       setDefaultAmountKeypadMode,
+      quickAmountSlots,
+      setQuickAmountSlots,
+      resetQuickAmountSlots,
       openKeypad,
       closeKeypad,
       toggleKeypad,
@@ -493,6 +548,9 @@ export function KeypadProvider({ children }) {
       amountLimits,
       defaultAmountKeypadMode,
       setDefaultAmountKeypadMode,
+      quickAmountSlots,
+      setQuickAmountSlots,
+      resetQuickAmountSlots,
       openKeypad,
       closeKeypad,
       toggleKeypad,

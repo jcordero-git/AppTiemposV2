@@ -193,6 +193,16 @@ export default function RestringidosV2Modal({
   const [rulesDate, setRulesDate] = useState("");
   const [errorMsg, setErrorMsg] = useState(null);
   const [searchText, setSearchText] = useState("");
+  const searchTextRef = useRef("");
+  const updateSearchText = useCallback(
+    (nextVal) => {
+      const clean = String(nextVal ?? "");
+      searchTextRef.current = clean;
+      setSearchText(clean);
+      updateValue("restringidos_search", clean);
+    },
+    [updateValue],
+  );
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const searchInputRef = useRef(null);
   const [showGeneralLimits, setShowGeneralLimits] = useState(false);
@@ -475,20 +485,14 @@ export default function RestringidosV2Modal({
             showSoftInputOnFocus={false}
             inputMode="none"
             value={searchText}
-            onChangeText={(t) => {
-              setSearchText(t);
-              updateValue("restringidos_search", t);
-            }}
+            onChangeText={updateSearchText}
             onFocus={() => {
               setIsSearchFocused(true);
               if (Platform.OS !== "web" || !isWeb || isKeypadVisible) {
                 openKeypad({
                   fieldId: "restringidos_search",
-                  value: searchText,
-                  onChangeText: (v) => {
-                    setSearchText(v);
-                    updateValue("restringidos_search", v);
-                  },
+                  value: searchTextRef.current,
+                  onChangeText: updateSearchText,
                   mode: "alphanumeric",
                 });
               }
@@ -499,8 +503,7 @@ export default function RestringidosV2Modal({
           {searchText.length > 0 && (
             <TouchableOpacity
               onPress={() => {
-                setSearchText("");
-                updateValue("restringidos_search", "");
+                updateSearchText("");
                 searchInputRef.current?.focus();
               }}
               style={styles.searchClearBtn}
@@ -524,11 +527,8 @@ export default function RestringidosV2Modal({
               onPress={() =>
                 toggleKeypad({
                   fieldId: "restringidos_search",
-                  value: searchText,
-                  onChangeText: (v) => {
-                    setSearchText(v);
-                    updateValue("restringidos_search", v);
-                  },
+                  value: searchTextRef.current,
+                  onChangeText: updateSearchText,
                   mode: "alphanumeric",
                 })
               }

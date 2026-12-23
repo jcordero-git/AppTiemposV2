@@ -254,6 +254,16 @@ export default function PremiosV2Screen({ navigation }) {
   const [countdownText, setCountdownText] = useState("");
 
   const [searchQuery, setSearchQuery] = useState("");
+  const searchQueryRef = useRef("");
+  const updateSearchQuery = useCallback(
+    (nextVal) => {
+      const clean = String(nextVal ?? "");
+      searchQueryRef.current = clean;
+      setSearchQuery(clean);
+      updateValue("premios_search", clean);
+    },
+    [updateValue],
+  );
   const [revBall, setRevBall] = useState("BLANCA");
   const searchInputRef = useRef(null);
 
@@ -1852,11 +1862,8 @@ export default function PremiosV2Screen({ navigation }) {
                           }
                           openKeypad({
                             fieldId: "premios_search",
-                            value: searchQuery,
-                            onChangeText: (v) => {
-                              setSearchQuery(v);
-                              updateValue("premios_search", v);
-                            },
+                            value: searchQueryRef.current,
+                            onChangeText: updateSearchQuery,
                             onEnter: () => {
                               searchInputRef.current?.blur?.();
                               closeKeypad();
@@ -1872,11 +1879,8 @@ export default function PremiosV2Screen({ navigation }) {
                         if (Platform.OS !== "web" || !isWeb || isKeypadVisible) {
                           openKeypad({
                             fieldId: "premios_search",
-                            value: searchQuery,
-                            onChangeText: (v) => {
-                              setSearchQuery(v);
-                              updateValue("premios_search", v);
-                            },
+                            value: searchQueryRef.current,
+                            onChangeText: updateSearchQuery,
                             onEnter: () => {
                               searchInputRef.current?.blur?.();
                               closeKeypad();
@@ -1885,10 +1889,7 @@ export default function PremiosV2Screen({ navigation }) {
                           });
                         }
                       }}
-                      onChangeText={(t) => {
-                        setSearchQuery(t);
-                        updateValue("premios_search", t);
-                      }}
+                      onChangeText={updateSearchQuery}
                       returnKeyType="search"
                     />
 
@@ -1896,8 +1897,7 @@ export default function PremiosV2Screen({ navigation }) {
                       <TouchableOpacity
                         style={styles.clearSearchBtn}
                         onPress={() => {
-                          setSearchQuery("");
-                          updateValue("premios_search", "");
+                          updateSearchQuery("");
                           searchInputRef.current?.focus();
                         }}
                       >
@@ -1979,11 +1979,8 @@ export default function PremiosV2Screen({ navigation }) {
                       onPress={() =>
                         toggleKeypad({
                           fieldId: "premios_search",
-                          value: searchQuery,
-                          onChangeText: (v) => {
-                            setSearchQuery(v);
-                            updateValue("premios_search", v);
-                          },
+                          value: searchQueryRef.current,
+                          onChangeText: updateSearchQuery,
                           mode: "numeric",
                         })
                       }

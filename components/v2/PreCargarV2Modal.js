@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Modal,
   View,
@@ -37,6 +37,7 @@ export default function PreCargarV2Modal({
   const isWeb = width > 710;
 
   const [codigo, setCodigo] = useState("");
+  const codigoRef = useRef("");
   const [isFocused, setIsFocused] = useState(false);
 
   const {
@@ -49,6 +50,15 @@ export default function PreCargarV2Modal({
     dockRect,
   } = useKeypad();
 
+  const updateCodigo = useCallback(
+    (v) => {
+      codigoRef.current = v;
+      setCodigo(v);
+      updateValue("precargar_codigo", v);
+    },
+    [updateValue],
+  );
+
   useEffect(() => {
     if (!visible && isKeypadVisible && activeFieldId === "precargar_codigo") {
       closeKeypad();
@@ -59,11 +69,8 @@ export default function PreCargarV2Modal({
     if (visible && isKeypadVisible && activeFieldId !== "precargar_codigo") {
       openKeypad({
         fieldId: "precargar_codigo",
-        value: codigo,
-        onChangeText: (v) => {
-          setCodigo(v);
-          updateValue("precargar_codigo", v);
-        },
+        value: codigoRef.current,
+        onChangeText: updateCodigo,
         mode: "alphanumeric",
       });
     }
@@ -81,6 +88,7 @@ export default function PreCargarV2Modal({
   useEffect(() => {
     if (visible) {
       setShowModal(true);
+      codigoRef.current = "";
       setCodigo("");
       if (!isWeb) {
         Animated.timing(backdropAnim, {
@@ -170,6 +178,7 @@ export default function PreCargarV2Modal({
     setScanned(true);
     setCameraVisible(false);
     const clean = String(data).trim();
+    codigoRef.current = clean;
     setCodigo(clean);
     if (onPreCargar && clean) {
       onPreCargar(clean);
@@ -282,10 +291,7 @@ export default function PreCargarV2Modal({
                   showSoftInputOnFocus={false}
                   inputMode="none"
                   value={codigo}
-                  onChangeText={(t) => {
-                    setCodigo(t);
-                    updateValue("precargar_codigo", t);
-                  }}
+                  onChangeText={updateCodigo}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   autoFocus={Platform.OS === "web"}
@@ -301,11 +307,8 @@ export default function PreCargarV2Modal({
                     if (Platform.OS !== "web" || !isWeb || isKeypadVisible) {
                       openKeypad({
                         fieldId: "precargar_codigo",
-                        value: codigo,
-                        onChangeText: (v) => {
-                          setCodigo(v);
-                          updateValue("precargar_codigo", v);
-                        },
+                        value: codigoRef.current,
+                        onChangeText: updateCodigo,
                         mode: "alphanumeric",
                       });
                     }
@@ -315,8 +318,7 @@ export default function PreCargarV2Modal({
                 {!!codigo && (
                   <TouchableOpacity
                     onPress={() => {
-                      setCodigo("");
-                      updateValue("precargar_codigo", "");
+                      updateCodigo("");
                       webInputRef.current?.focus();
                     }}
                     style={styles.webClearBtn}
@@ -352,11 +354,8 @@ export default function PreCargarV2Modal({
                   onPress={() =>
                     toggleKeypad({
                       fieldId: "precargar_codigo",
-                      value: codigo,
-                      onChangeText: (v) => {
-                        setCodigo(v);
-                        updateValue("precargar_codigo", v);
-                      },
+                      value: codigoRef.current,
+                      onChangeText: updateCodigo,
                       mode: "alphanumeric",
                     })
                   }
@@ -491,10 +490,7 @@ export default function PreCargarV2Modal({
                   showSoftInputOnFocus={false}
                   inputMode="none"
                   value={codigo}
-                  onChangeText={(t) => {
-                    setCodigo(t);
-                    updateValue("precargar_codigo", t);
-                  }}
+                  onChangeText={updateCodigo}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   autoFocus={true}
@@ -505,11 +501,8 @@ export default function PreCargarV2Modal({
                     setIsFocused(true);
                     openKeypad({
                       fieldId: "precargar_codigo",
-                      value: codigo,
-                      onChangeText: (v) => {
-                        setCodigo(v);
-                        updateValue("precargar_codigo", v);
-                      },
+                      value: codigoRef.current,
+                      onChangeText: updateCodigo,
                       mode: "alphanumeric",
                     });
                   }}
@@ -519,8 +512,7 @@ export default function PreCargarV2Modal({
                 {!!codigo && (
                   <TouchableOpacity
                     onPress={() => {
-                      setCodigo("");
-                      updateValue("precargar_codigo", "");
+                      updateCodigo("");
                       mobileInputRef.current?.focus();
                     }}
                     style={styles.clearButton}

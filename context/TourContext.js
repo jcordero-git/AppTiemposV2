@@ -20,6 +20,7 @@ const REGISTERED_STEPS = [
   "premios_v2_print_button",
   "keypad_v2_amounts_button",
   "config_keypad_default_mode",
+  "config_keypad_custom_amounts_modal",
 ];
 
 export const TourContext = createContext({
@@ -143,10 +144,14 @@ export const TourProvider = ({ children }) => {
     await setTourActive(true);
   }, [setTourActive]);
 
-  // Marcar un paso del tour como completado
+  // Marcar uno o varios pasos del tour como completados
   const markStepCompleted = useCallback(
-    async (stepId) => {
-      const updatedSteps = { ...completedSteps, [stepId]: true };
+    async (stepOrList) => {
+      const ids = Array.isArray(stepOrList) ? stepOrList : [stepOrList];
+      const updatedSteps = { ...completedSteps };
+      ids.forEach((id) => {
+        if (id) updatedSteps[id] = true;
+      });
       setCompletedSteps(updatedSteps);
 
       // Si todos los pasos de pantallas activas están completados, desactivamos el tour global

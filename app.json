@@ -2,7 +2,7 @@
   "expo": {
     "name": "TIEMPOS",
     "slug": "TIEMPOS",
-    "version": "4.2.7",
+    "version": "4.2.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

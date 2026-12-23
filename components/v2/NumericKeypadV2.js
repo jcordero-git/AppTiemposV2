@@ -154,6 +154,7 @@ function NumericKeypadV2({
   allowModeToggle = true,
   allowAmountsMode = false,
   amountLimits = null,
+  quickAmountSlots = QUICK_AMOUNT_SLOTS,
   primaryColor = "#1B8755",
   disabled = false,
   style,
@@ -288,7 +289,15 @@ function NumericKeypadV2({
       );
     }
 
-    const amount = QUICK_AMOUNT_SLOTS[slotIndex];
+    const resolvedSlots =
+      Array.isArray(quickAmountSlots) && quickAmountSlots.length === 10
+        ? quickAmountSlots
+        : QUICK_AMOUNT_SLOTS;
+    const rawSlot = parseInt(resolvedSlots[slotIndex], 10);
+    const amount =
+      Number.isFinite(rawSlot) && rawSlot > 0
+        ? rawSlot
+        : QUICK_AMOUNT_SLOTS[slotIndex];
     if (!isAmountAllowedForLimits(amount, amountLimits)) {
       return (
         <View

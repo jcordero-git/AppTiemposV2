@@ -42,6 +42,7 @@ export default function HistorialTicketsPremiadosV2Modal({
 
   const [ticketFilterTab, setTicketFilterTab] = useState("todos");
   const [searchTicketId, setSearchTicketId] = useState("");
+  const searchTicketIdRef = useRef("");
   const searchInputRef = useRef(null);
 
   const {
@@ -288,6 +289,7 @@ export default function HistorialTicketsPremiadosV2Modal({
           inputMode="none"
           value={searchTicketId}
           onChangeText={(t) => {
+            searchTicketIdRef.current = t;
             setSearchTicketId(t);
             updateValue("historial_ticket_search", t);
           }}
@@ -295,8 +297,9 @@ export default function HistorialTicketsPremiadosV2Modal({
             if (isNative || !isWeb || isKeypadVisible) {
               openKeypad({
                 fieldId: "historial_ticket_search",
-                value: searchTicketId,
+                value: searchTicketIdRef.current,
                 onChangeText: (v) => {
+                  searchTicketIdRef.current = v;
                   setSearchTicketId(v);
                   updateValue("historial_ticket_search", v);
                 },
@@ -312,6 +315,7 @@ export default function HistorialTicketsPremiadosV2Modal({
         {searchTicketId.length > 0 && (
           <TouchableOpacity
             onPress={() => {
+              searchTicketIdRef.current = "";
               setSearchTicketId("");
               updateValue("historial_ticket_search", "");
               searchInputRef.current?.focus();
@@ -338,8 +342,9 @@ export default function HistorialTicketsPremiadosV2Modal({
             onPress={() =>
               toggleKeypad({
                 fieldId: "historial_ticket_search",
-                value: searchTicketId,
+                value: searchTicketIdRef.current,
                 onChangeText: (v) => {
+                  searchTicketIdRef.current = v;
                   setSearchTicketId(v);
                   updateValue("historial_ticket_search", v);
                 },

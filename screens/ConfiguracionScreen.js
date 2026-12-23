@@ -31,6 +31,7 @@ import ShowcaseSpotlight from "../components/showcase/ShowcaseSpotlight";
 import CuentaModal from "../components/CuentaModal";
 import PrinterSizeSelectorModal from "../components/PrinterSizeSelectorModal";
 import PrinterSelectorModal from "../components/PrinterSelectorModal";
+import CustomAmountsModal from "../components/v2/CustomAmountsModal";
 import { buildTicketViewModelV2 } from "../utils/v2/ticketViewModelV2";
 import {
   getPaperColumns,
@@ -99,6 +100,8 @@ export default function ConfiguracionScreen({ navigation }) {
 
   const [modalPrinterVisible, setModalPrinterVisible] = useState(false);
   const [modalPrintPaperSizeVisible, setModalPrintPaperSizeVisible] =
+    useState(false);
+  const [customAmountsModalVisible, setCustomAmountsModalVisible] =
     useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -277,8 +280,12 @@ export default function ConfiguracionScreen({ navigation }) {
   const numericDefaultBtnRef = useRef(null);
   const amountsDefaultBtnRef = useRef(null);
   const keypadPrefStepKey = "config_keypad_default_mode";
+  const customAmountsStepKey = "config_keypad_custom_amounts_modal";
   const isKeypadPrefStepPending = isStepPending(keypadPrefStepKey);
+  const isCustomAmountsStepPending = isStepPending(customAmountsStepKey);
   const [keypadPrefStep, setKeypadPrefStep] = useState(0); // 0 = oculto, 1 = Numérico, 2 = Montos
+  const [customAmountsShowcaseVisible, setCustomAmountsShowcaseVisible] =
+    useState(false);
 
   useEffect(() => {
     const blockedByOtherModalOrTour =
@@ -286,6 +293,7 @@ export default function ConfiguracionScreen({ navigation }) {
       !isKeypadPrefStepPending ||
       isConfigStepPending ||
       cuentaSpotlightVisible ||
+      customAmountsModalVisible ||
       cuentaModalVisible ||
       previewModalVisible ||
       modalPrintPaperSizeVisible ||
@@ -317,6 +325,54 @@ export default function ConfiguracionScreen({ navigation }) {
     isKeypadPrefStepPending,
     isConfigStepPending,
     cuentaSpotlightVisible,
+    customAmountsModalVisible,
+    cuentaModalVisible,
+    previewModalVisible,
+    modalPrintPaperSizeVisible,
+    modalPrinterVisible,
+  ]);
+
+  useEffect(() => {
+    const blockedByOtherModalOrTour =
+      !isFocused ||
+      !isCustomAmountsStepPending ||
+      isKeypadPrefStepPending ||
+      isConfigStepPending ||
+      cuentaSpotlightVisible ||
+      customAmountsModalVisible ||
+      cuentaModalVisible ||
+      previewModalVisible ||
+      modalPrintPaperSizeVisible ||
+      modalPrinterVisible;
+
+    if (blockedByOtherModalOrTour) {
+      setCustomAmountsShowcaseVisible(false);
+      return undefined;
+    }
+
+    let scrollTimer;
+    let showTimer;
+    if (!isWeb && mobileScrollViewRef.current?.scrollToEnd) {
+      scrollTimer = setTimeout(() => {
+        mobileScrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 150);
+    }
+    showTimer = setTimeout(() => {
+      setCustomAmountsShowcaseVisible(true);
+    }, !isWeb ? 550 : 400);
+
+    return () => {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      if (showTimer) clearTimeout(showTimer);
+    };
+  }, [
+    isFocused,
+    isWeb,
+    isCustomAmountsStepPending,
+    isKeypadPrefStepPending,
+    isConfigStepPending,
+    cuentaSpotlightVisible,
+    customAmountsModalVisible,
     cuentaModalVisible,
     previewModalVisible,
     modalPrintPaperSizeVisible,
@@ -325,8 +381,21 @@ export default function ConfiguracionScreen({ navigation }) {
 
   const handleFinishKeypadPrefShowcase = useCallback(() => {
     setKeypadPrefStep(0);
-    markStepCompleted(keypadPrefStepKey);
+    markStepCompleted([keypadPrefStepKey, customAmountsStepKey]);
   }, [markStepCompleted]);
+
+  const handleFinishCustomAmountsShowcase = useCallback(() => {
+    setCustomAmountsShowcaseVisible(false);
+    markStepCompleted(customAmountsStepKey);
+  }, [markStepCompleted]);
+
+  const handleOpenCustomAmountsFromShowcase = useCallback(() => {
+    setKeypadPrefStep(0);
+    setCustomAmountsShowcaseVisible(false);
+    markStepCompleted([keypadPrefStepKey, customAmountsStepKey]);
+    setDefaultAmountKeypadMode("amounts");
+    setCustomAmountsModalVisible(true);
+  }, [markStepCompleted, setDefaultAmountKeypadMode]);
   const keypadSlotRef = useRef(null);
   const keypadSlotHeight = useMemo(
     () => getKeypadHeight(height, isWeb, true),
@@ -427,7 +496,8 @@ export default function ConfiguracionScreen({ navigation }) {
       previewModalVisible ||
       cuentaModalVisible ||
       modalPrintPaperSizeVisible ||
-      modalPrinterVisible
+      modalPrinterVisible ||
+      customAmountsModalVisible
     ) {
       dismissConfigInputsAndKeypad();
     }
@@ -436,6 +506,7 @@ export default function ConfiguracionScreen({ navigation }) {
     cuentaModalVisible,
     modalPrintPaperSizeVisible,
     modalPrinterVisible,
+    customAmountsModalVisible,
     dismissConfigInputsAndKeypad,
   ]);
 
@@ -1281,6 +1352,9 @@ export default function ConfiguracionScreen({ navigation }) {
                     onPress={() => {
                       dismissConfigInputsAndKeypad();
                       setDefaultAmountKeypadMode(opt.key);
+                      if (opt.key === "amounts") {
+                        setCustomAmountsModalVisible(true);
+                      }
                     }}
                     style={[
                       styles.keypadModeOptionBtn,
@@ -1324,11 +1398,28 @@ export default function ConfiguracionScreen({ navigation }) {
                     >
                       {opt.label}
                     </Text>
+                    {opt.key === "amounts" && (
+                      <MaterialIcons
+                        name="tune"
+                        size={14}
+                        color={
+                          selected
+                            ? "#FFFFFF"
+                            : theme.isDarkMode
+                              ? theme.colors.accentText
+                              : theme.primary
+                        }
+                        style={{ marginLeft: 2 }}
+                      />
+                    )}
                   </TouchableOpacity>
                 </View>
               );
             })}
           </View>
+          <Text style={styles.keypadPrefHint}>
+            Toca 'Montos (₡)' para personalizar los valores rápidos del teclado
+          </Text>
         </View>
 
         <Pressable
@@ -1407,6 +1498,10 @@ export default function ConfiguracionScreen({ navigation }) {
             lastPrinterMacAddress: printer.id,
           }));
         }}
+      />
+      <CustomAmountsModal
+        visible={customAmountsModalVisible}
+        onClose={() => setCustomAmountsModalVisible(false)}
       />
 
       {/* Modal de Vista Previa del Ticket (Pantallas Pequeñas) */}
@@ -1529,15 +1624,30 @@ export default function ConfiguracionScreen({ navigation }) {
         totalSteps={2}
         theme={theme}
         badgeText="TECLADO EN MONTOS"
-        title="Opción: Montos (₡)"
-        description="Al elegir Montos, los campos de monto abrirán primero los accesos directos (+₡50, +₡100, +₡500...) para sumar montos permitidos en un toque. Tu selección queda guardada en este dispositivo."
+        title="Opción: Montos (₡) • Personalizable"
+        description="Al elegir Montos, los campos de monto abrirán los accesos directos (+₡50, +₡100, +₡500...) y además se abrirá el modal de personalización para editar los valores de cada botón en este dispositivo."
         primaryButtonText="¡Entendido!"
+        secondaryButtonText="Personalizar"
         onPrimaryAction={handleFinishKeypadPrefShowcase}
-        onTargetPress={() => {
-          setDefaultAmountKeypadMode("amounts");
-          handleFinishKeypadPrefShowcase();
-        }}
+        onSecondaryAction={handleOpenCustomAmountsFromShowcase}
+        onTargetPress={handleOpenCustomAmountsFromShowcase}
         onDismiss={handleFinishKeypadPrefShowcase}
+      />
+
+      <ShowcaseSpotlight
+        visible={customAmountsShowcaseVisible && isCustomAmountsStepPending}
+        targetRef={amountsDefaultBtnRef}
+        usePortal={true}
+        theme={theme}
+        badgeText="PERSONALIZAR MONTOS"
+        title="¡Personaliza tus Montos (₡)!"
+        description="Al tocar el botón Montos (₡), ahora se abrirá un modal donde puedes modificar y guardar localmente los 10 montos rápidos del teclado."
+        primaryButtonText="¡Entendido!"
+        secondaryButtonText="Personalizar ahora"
+        onPrimaryAction={handleFinishCustomAmountsShowcase}
+        onSecondaryAction={handleOpenCustomAmountsFromShowcase}
+        onTargetPress={handleOpenCustomAmountsFromShowcase}
+        onDismiss={handleFinishCustomAmountsShowcase}
       />
 
       {loading && (
@@ -1893,6 +2003,11 @@ const baseStyles = StyleSheet.create({
     fontWeight: "600",
     color: "#334155",
     marginBottom: 8,
+  },
+  keypadPrefHint: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 6,
   },
   keypadModeSegmentRow: {
     flexDirection: "row",

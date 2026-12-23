@@ -137,6 +137,7 @@ export default function CategoriasPredeterminadasV2Modal({
     categories[0]?.id || "PAREJITAS",
   );
   const [monto, setMonto] = useState("");
+  const catMontoValueRef = useRef("");
   const catMontoInputRef = useRef(null);
   const [terminanEn, setTerminanEn] = useState("");
   const [inicianCon, setInicianCon] = useState("");
@@ -1009,6 +1010,7 @@ export default function CategoriasPredeterminadasV2Modal({
                 value={monto}
                 onChangeText={(t) => {
                   const clean = t.replace(/[^0-9]/g, "");
+                  catMontoValueRef.current = clean;
                   setMonto(clean);
                   updateValue("cat_monto", clean);
                 }}
@@ -1016,9 +1018,10 @@ export default function CategoriasPredeterminadasV2Modal({
                   if (isNative || !isWeb || isKeypadVisible) {
                     openKeypad({
                       fieldId: "cat_monto",
-                      value: monto,
+                      value: catMontoValueRef.current,
                       onChangeText: (v) => {
                         const clean = v.replace(/[^0-9]/g, "");
+                        catMontoValueRef.current = clean;
                         setMonto(clean);
                         updateValue("cat_monto", clean);
                       },
@@ -1034,6 +1037,7 @@ export default function CategoriasPredeterminadasV2Modal({
               {!!monto && (
                 <TouchableOpacity
                   onPress={() => {
+                    catMontoValueRef.current = "";
                     setMonto("");
                     updateValue("cat_monto", "");
                     catMontoInputRef.current?.focus();
@@ -1056,9 +1060,10 @@ export default function CategoriasPredeterminadasV2Modal({
                   onPress={() =>
                     toggleKeypad({
                       fieldId: "cat_monto",
-                      value: monto,
+                      value: catMontoValueRef.current,
                       onChangeText: (v) => {
                         const clean = v.replace(/[^0-9]/g, "");
+                        catMontoValueRef.current = clean;
                         setMonto(clean);
                         updateValue("cat_monto", clean);
                       },
